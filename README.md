@@ -37,7 +37,7 @@ Self-paced. Each week: read 3 lectures, take the quiz, write your own tests, the
 | 11 | **SOTA inference & training.** Qwen/Llama decode, GPT-2 124M training, JIT | `@jit` | [notes](docs/week11/lecture.md) | [quiz](docs/week11/quiz.md) | [hw](docs/week11/assignment.md) |
 | 12–14 | **Final project.** A paper, unusual hardware, or your own idea | | [guide](docs/week12/final-project.md) | | proposal → code + report |
 
-**Start with [docs/v1-design.md](docs/v1-design.md) and [mapping.md](mapping.md):** the 3-level IR architecture + phase verifiers for building v1 cleanly by hand, what you write each week, where everything is, and how to study.
+**Start with [docs/v1-design.md](docs/v1-design.md) and [mapping.md](mapping.md):** the 4-stage IR architecture with first-class memory & placement + phase verifiers for building v1 cleanly by hand, what you write each week, where everything is, and how to study.
 The ground rules and the reading list are in [SYLLABUS.md](SYLLABUS.md).
 
 ## Repository layout
