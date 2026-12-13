@@ -5,7 +5,7 @@ Uses uc.stats.flops / uc.stats.bytes, which YOUR runtime fills in for each launc
 import sys, time, pathlib
 import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "compiler"))
-from uc import Tensor, stats
+from uc import Tensor, stats, sync
 
 dev = sys.argv[1] if len(sys.argv) > 1 else "CPU"
 rng = np.random.default_rng(0)
@@ -20,9 +20,10 @@ cases = {
 }
 print(f"{'kernel':22s} {'ms':>8s} {'GFLOP/s':>10s} {'GB/s':>8s} {'FLOP/B':>8s}")
 for name, fn in cases.items():
-  fn().realize()
+  fn().realize(); sync(dev)
   stats.reset(); t0 = time.perf_counter()
   for _ in range(5): fn().realize()
+  sync(dev)
   dt = (time.perf_counter() - t0) / 5
   f, b = stats.flops / 5, stats.bytes / 5
   print(f"{name:22s} {dt*1e3:8.2f} {f/dt/1e9:10.1f} {b/dt/1e9:8.1f} {f/max(b,1):8.2f}")

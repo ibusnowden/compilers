@@ -32,11 +32,12 @@ def test_uops_are_immutable():
     raise AssertionError("UOps must be immutable: hash-consing shares them")
 
 def test_cache_does_not_leak():
-  before = len(UOp._cache) if hasattr(UOp, "_cache") else None
+  assert hasattr(UOp, "_cache"), "expose the WeakValueDictionary hash-cons cache as UOp._cache"
+  before = len(UOp._cache)
   x = c(123456)
   for i in range(1000): x = UOp(Ops.ADD, i32, (x, c(1)))
   del x; gc.collect()
-  if before is not None: assert len(UOp._cache) < before + 100, "use a weak-value cache"
+  assert len(UOp._cache) < before + 100, "use a weak-value cache"
 
 def test_toposort():
   a, b = c(1), c(2)
@@ -83,6 +84,10 @@ def test_rewrite_is_bottom_up_and_memoized():
   def count(x): calls.append(x); return None
   pm = PatternMatcher([(UPat(Ops.ADD, name="x"), count)])
   x = c(1)
-  for _ in range(60): x = UOp(Ops.ADD, i32, (x, x))   # 2^60 paths, 61 nodes
+  nodes = []
+  for _ in range(60):
+    x = UOp(Ops.ADD, i32, (x, x))   # 2^60 paths, 61 nodes
+    nodes.append(x)
   graph_rewrite(x, pm)
   assert len(calls) == 60, f"each node should be visited once, got {len(calls)} visits"
+  assert calls == nodes, "graph_rewrite must visit sources before parents (bottom-up)"

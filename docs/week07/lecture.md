@@ -35,8 +35,8 @@ Measure before optimizing. `benchmarks/roofline.py` prints GFLOP/s and GB/s per 
 * **Cache lines** (64 B): touching one float loads 16. Walk memory contiguously (stride 1 in the innermost loop).
 * **Reuse distance:** the same data, used again soon, comes from L1. **Tiling** shortens reuse distance.
 * **SIMD:** one instruction on 8 (AVX2) or 16 (AVX-512) floats. The innermost loop over contiguous data should vectorize.
-* **Independent work:** an FMA has ~4 cycles of latency. With one accumulator, you're latency-bound at ¼ of peak.
-  With 8–12 independent accumulators (register tiling), you're throughput-bound.
+* **Independent work:** an FMA has ~4 cycles of latency across 2 FMA pipes (8 FMAs in flight). With one accumulator,
+  you're latency-bound at 1/8 of peak. With 8–12 independent accumulators (register tiling), you're throughput-bound.
 * **Cores:** threads multiply everything above, if the work splits without sharing cache lines.
 
 ---
@@ -77,11 +77,13 @@ horizontal reduction. Render with clang's vector extensions:
 
 ```c
 typedef float float8 __attribute__((ext_vector_type(8)));
-float8 b = *(float8*)(B + k*N + j0);           // contiguous: one vector load
+// Use memcpy (or an unaligned typedef `aligned(4)`) unless buffers are 32/64-byte aligned via aligned_alloc!
+// A raw `*(float8*)ptr` has 32-byte alignment and emits aligned vmovaps, which SIGSEGVs on 16-byte malloc/numpy buffers.
+float8 b; memcpy(&b, B + k*N + j0, sizeof(b));  // clang lowers to a single unaligned vmovups
 acc0 += a0 * b;                                 // 8 FMAs
 ```
 
-Contiguity must be *proven*: the index must be `base + lane` with `base` a multiple of 8. Otherwise, gather 8 scalars.
+Contiguity must be *proven*: the index must be `base + lane` (stride 1 across lanes). Otherwise, gather 8 scalars.
 That's another proof obligation for your simplifier (week 1, again).
 
 ### Correctness: fuzz the optimizer

@@ -9,8 +9,8 @@
 3. A materialization policy and a scheduler. `run_uir` returns `Result(kernels=...)`.
 4. `REDUCE` rendered as a register accumulator.
 5. **Your tests:** at least **12** new `.uir` files in `tests/week04/mine/`. Include a test where materialization
-   matters for the kernel count, reductions with each of the four ops, and a reduce over a value that is itself a
-   reduce result (a reduce of a reduce).
+   matters for the kernel count, reductions with each of the four ops (`add`, `mul`, `max`, `min`), and a chained
+   `reduce → expand → elementwise → reduce` pipeline (like softmax or variance).
 
 ## Checklist
 

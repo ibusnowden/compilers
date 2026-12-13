@@ -83,8 +83,10 @@ Three details that bite:
   nothing else refers to them. Keying on `id(s)` is safe only because a live entry keeps its sources alive (through `u.src`),
   so their ids can't be reused while the entry exists.
 * **Float keys.** In Python, `0.0 == -0.0` and `hash(0.0) == hash(-0.0)`, but `1/0.0 = +inf` and `1/-0.0 = -inf`.
-  And `nan != nan`, so a nan constant would never be found again. Key floats by their **bits**:
-  `struct.pack("<d", x)`. The tests `float_negzero.uir` and `test_float_keys` check exactly this.
+  And `nan != nan`, so a nan constant would never be found again. Key `f32` floats by their **canonical 32-bit IEEE bits**
+  (`struct.pack("<f", x)` after unifying all NaNs to a single canonical NaN)—not 64-bit `"<d"`, or `0.3` and
+  `0.30000001192092896` (the same `f32`) won't share a node (`float_rounding.uir`). Store the Python numeric value in `.arg`.
+  The tests `float_negzero.uir` and `test_float_keys` check this.
 * **Immutability.** Two users share every node. If one mutates it, the other's program silently changes.
 
 ### Toposort without recursion

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 @dataclass
 class Result:
-  kernels: int = 0     # number of kernel launches (week 4+)
+  kernels: int | None = None   # number of kernel launches (week 4+; required when `# max-kernels` / `# min-kernels` is checked)
 
 def run_uir(src: str, backend: str | None = None) -> Result:
   raise NotImplementedError("week 1: implement run_uir")

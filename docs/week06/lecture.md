@@ -46,13 +46,13 @@ def exp(self): return (self * (1 / math.log(2))).exp2()   # the IR only has exp2
 `conv2d` is week 5's pool-and-reduce with a reshape trick, `pad → window view → (N, Cout, OH, OW, Cin·kh·kw)`.
 That's one kernel when fused, and the shape of the problem that week 9's implicit GEMM will speed up.
 
-### assign is versioned memory
+### assign is versioned memory (across separate `realize()` calls)
 
 `a.assign(b)` overwrites `a`'s buffer in place. Optimizers and weight loading need it. What about a tensor built
-**before** the assign that hasn't been realized yet (`test_assign_is_versioned`)? It must see the old value. That's
-exactly week 2: `assign` is a `STORE` that creates a new version of `a`'s buffer, and old users keep pointing at the
-old version. The WAR machinery (realize old users first, or copy) does the rest. **If you built week 2 properly, this is
-ten lines.**
+**before** the assign that hasn't been realized yet (`test_assign_is_versioned`)? It must see the old value.
+Unlike week 2 (one static graph), in week 6 `a.numpy()` or `c.numpy()` may be realized **before** `b.numpy()`, so
+`a`'s UOp DAG does not contain `b`. Track live unrealized readers (or allocate a fresh version / copy-on-write on
+`assign`, realizing or snapshotting `a`'s old buffer whenever another live tensor still points to it).
 
 ---
 
@@ -95,6 +95,17 @@ The rules (`vjp(u, g)` returns the cotangent for each source):
 | `expand` | `reduce add` over the expanded axes |
 | `pad` / `shrink` | `shrink` / `pad` |
 | `flip` | `flip` |
+| `detach(a)` | `None` (stop-gradient UOp `DETACH`, so `(u.detach() * u)` doesn't hash-cons into `u * u`!) |
+| `gather(table, idx)` | scatter-add `g` into `zeros_like(table)` at `idx` (duplicate indices must **sum**, `test_embedding_grad`) |
+
+Two sharp edges that bite in week 6:
+* **Trainable factory tensors (`Tensor.ones(C, requires_grad=True)`):** back every `requires_grad=True` leaf with a
+  **unique `BUFFER`**, never a bare `EXPAND(CONST(1.0), (C,))`, or every LayerNorm/RMSNorm weight will hash-cons into
+  the same UOp and merge gradients!
+* **`relu` at `x == 0`:** implement `relu(x)` as `where(x > 0, x, 0)` (gradient `0.0` at `x == 0`, matching PyTorch),
+  NOT `maximum(x, 0)` with tie-splitting (which gives `0.5` at `x == 0`).
+* **Remember `__hash__ = object.__hash__` on `Tensor`:** defining `__eq__` for elementwise comparison disables default
+  hashing in Python, breaking `set`/`dict` of Tensors in `get_parameters` and autograd.
 
 Some things to notice:
 
@@ -118,9 +129,9 @@ and compare per element.
 ### Kernel fusion and the compile cache
 
 `test_fusion.py` checks that your scheduler fuses what it should (an elementwise chain = 1 kernel, matmul + relu = 1,
-softmax ≤ 3), and that **identical kernels are compiled once**. The cache key is the kernel's AST, the
-hash-consed UOp after rangeify. Buffers must be *parameters* of the kernel (not baked-in addresses), so two kernels that
-differ only in which buffers they touch share one compiled function.
+softmax ≤ 3), and that **identical kernels are compiled once**. The cache key is the kernel's **alpha-normalized** AST:
+replace global buffer IDs with positional `PARAM(0)`, `PARAM(1)`, … and global range IDs with local `r0`, `r1`, …
+before hashing/rendering, so two kernels over different tensors share one compiled function (`stats.compiles == 0`).
 
 ![realize(): from a lazy graph to launches](figures/schedule.svg)
 
@@ -131,7 +142,8 @@ differ only in which buffers they touch share one compiled function.
 safetensors is 8 bytes of header length, a JSON header (name → dtype, shape, byte range), then raw bytes. Read it
 with `np.memmap` or `mmap`, and make each tensor a `BUFFER` pointing into the mapping. A 500 MB checkpoint then costs
 nothing until it's used. **bf16** has no numpy dtype: load the bits as `u16`, and let a uc kernel cast them,
-`f32 = bitcast((u32)bits << 16)`. This is your first `BITCAST` UOp.
+`f32 = bitcast((u32)bits << 16)` (`u16` and `u32` are provided in `dtype.py`). For **f16** on CPU, clang supports
+`_Float16` (not CUDA's `half`). This is your first `BITCAST` UOp.
 
 ### Three models
 

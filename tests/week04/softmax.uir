@@ -1,4 +1,5 @@
-# max-kernels: 3
+# single-output kernels: %m (1), %s (2), %y for %t1 (3), reduce %y for %t2 (4)
+# max-kernels: 4
 %x = [1.0 2.0 3.0 4.0]
 %m = reduce %x op=max pop=1
 %e = exp2 (sub %x (expand %m 4))

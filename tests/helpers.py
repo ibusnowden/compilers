@@ -3,7 +3,8 @@ import os, time
 import numpy as np
 import pytest
 
-DEVICE = os.environ.get("UC_DEVICE", "CPU")
+def get_device() -> str: return os.environ.get("UC_DEVICE", "CPU")
+DEVICE = get_device()
 
 skip_if_shim = pytest.mark.skipif("os.environ.get('UC_TORCH_SHIM') == '1'", reason="needs a real compiler (kernel counts / perf)")
 
@@ -22,13 +23,23 @@ perf = pytest.mark.perf          # deselect with -m "not perf"
 slow = pytest.mark.slow          # deselect with -m "not slow"
 models = pytest.mark.models      # needs uc/models/*.py, which you write; deselect with -m "not models"
 
-def close(a, b, atol=1e-5, rtol=1e-4):
+def close(a, b, atol=1e-5, rtol=1e-4, equal_nan=False):
   a = a.numpy() if hasattr(a, "numpy") and not isinstance(a, np.ndarray) else a
   b = b.numpy() if hasattr(b, "numpy") and not isinstance(b, np.ndarray) else b
-  np.testing.assert_allclose(np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64), atol=atol, rtol=rtol)
+  np.testing.assert_allclose(np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64),
+                             atol=atol, rtol=rtol, equal_nan=equal_nan)
+
+def cuda_sync():
+  import uc
+  if hasattr(uc, "sync"): uc.sync("CUDA")
+  try:
+    import torch
+    if torch.cuda.is_available(): torch.cuda.synchronize()
+  except ImportError:
+    pass
 
 def bench(fn, warmup=3, iters=10, sync=None):
-  """median seconds per call; `sync` is called after each call (e.g. torch.cuda.synchronize)"""
+  """median seconds per call; `sync` is called after each call (e.g. cuda_sync)"""
   for _ in range(warmup): fn(); sync and sync()
   ts = []
   for _ in range(iters):

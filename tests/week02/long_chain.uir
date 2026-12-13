@@ -1,4 +1,4 @@
-# 64 stores into one 4-element buffer; with copies on every store you'd be fine,
+# 7 chained stores into one 4-element buffer; with copies on every store you'd be fine,
 # but a good linearizer needs none
 %b0 = buffer i32 4
 %b1 = store %b0 0 (add (load %b0 0) 1)

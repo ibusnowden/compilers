@@ -1,6 +1,7 @@
 # Course map
 
 Where everything is, what you write each week, and how to work through it.
+Before writing code, read **[docs/v1-design.md](docs/v1-design.md)** for the 3-level IR architecture, phase verifiers, and Hypothesis fuzzing templates.
 
 ## The map
 

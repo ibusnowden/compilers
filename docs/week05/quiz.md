@@ -31,3 +31,7 @@
 **8.** What does `flip x [0]` do to the index of axis 0 of size n?
 
 <details><summary>answer</summary>`i → n - 1 - i`</details>
+
+**9. (Unsoundness hunt)** A student lowers `pad(x, [[1, 1]])` by pushing `valid = (1 <= i < n + 1)` all the way down into a gated `LOAD(buf, idx, valid)` that returns `0` when invalid. What goes wrong on `pad(add(x, 1), [[1, 1]])` (`pad_alu.uir`)?
+
+<details><summary>answer</summary>At padded indices, `LOAD` returns `0`, and then `add(0, 1)` evaluates to `1` instead of `0`! You must wrap the `pad` node itself in `where(valid, inner, 0)` in addition to gating/clamping inner loads.</details>

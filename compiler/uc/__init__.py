@@ -8,3 +8,5 @@ try:
 except ModuleNotFoundError as e:
   if e.name != "uc.tensor": raise       # tensor.py exists but one of ITS imports failed: show that error
 from uc.dtype import dtypes             # noqa: F401
+from uc import nn, optim, stats         # noqa: F401
+from uc.runtime import sync             # noqa: F401

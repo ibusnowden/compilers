@@ -31,7 +31,8 @@ Four collectives cover almost everything:
 large N is, which is why it's bandwidth-optimal. The α-β model, `time = α·messages + β·bytes`, tells you when a tree
 (fewer messages, more bytes per link) is better: for small messages, where latency α dominates.
 
-Links on an 8×H100 HGX: NVLink 4 at ~900 GB/s per GPU through NVSwitch. Over PCIe it's ~64 GB/s. Over a network,
+Links on an 8×H100 HGX: NVLink 4 at ~450 GB/s unidirectional (~900 GB/s bidirectional) per GPU through NVSwitch.
+Over PCIe Gen5 it's ~64 GB/s unidirectional (~128 GB/s bidirectional). Over a network,
 less again. That's why the ratio of compute to communication decides which parallelism to use.
 
 In uc, an allreduce is a **graph**: copies between devices plus adds. No NCCL. You build it from week 8's
@@ -63,8 +64,11 @@ Propagation rules (`multi.py`):
 
 Uneven shards are an error this semester (`test_uneven_shard_is_an_error`). Real systems pad.
 
-Autodiff needs no changes. Gradients of sharded tensors are sharded the same way, and the backward of an all-reduce
-is an all-reduce (for sums). That's the payoff for making communication ordinary graph ops.
+Autodiff works cleanly **if you run autodiff on logical `MultiUOp`s before lowering to per-device copies** (so a
+replicated scalar loss has a single logical cotangent `1.0`, and the VJP of an all-reduce is an all-reduce). Watch
+out if you differentiate *after* lowering to $N$ physical devices: seeding all $N$ replicas of a replicated loss with
+`1.0` multiplies gradients by $N$ across all-reduce, while seeding only device 0 causes replicas to diverge! Keep
+autodiff at Level 1 (logical sharded tensors) and lower communication afterwards.
 
 ---
 

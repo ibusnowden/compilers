@@ -33,7 +33,7 @@ atom      := '%' NAME | INT | FLOAT | 'true' | 'false'
 kwarg     := IDENT '=' (atom | IDENT)
 NAME      := [A-Za-z_][A-Za-z0-9_.]*
 INT       := -?[0-9]+
-FLOAT     := -?[0-9]+ '.' [0-9]* ([eE] -?[0-9]+)? | -?[0-9]+ [eE] -?[0-9]+ | inf | -inf | nan
+FLOAT     := -?[0-9]+ '.' [0-9]* ([eE] [+-]? [0-9]+)? | -?[0-9]+ [eE] [+-]? [0-9]+ | inf | -inf | nan | -nan
 ```
 
 * One statement per line. A name may be defined only once (SSA). Using a
@@ -47,7 +47,8 @@ FLOAT     := -?[0-9]+ '.' [0-9]* ([eE] -?[0-9]+)? | -?[0-9]+ [eE] -?[0-9]+ | inf
 | `# expect: pass` | (default) compiles, runs, every assert holds |
 | `# expect: compile-error` | compiler must raise `CompileError` (bad types, out-of-bounds, unprovable `prove`, …) |
 | `# expect: assert-fail` | compiles, but at least one `assert` must fail at run time with `AssertFailure` |
-| `# max-kernels: N` | (week 4+) the run must launch at most N kernels |
+| `# max-kernels: N` | (week 4+) the run must launch at most N kernels (tensor asserts are checked host-side or fused into the output kernel) |
+| `# min-kernels: N` | (week 4+) the run must launch at least N kernels (e.g. verifying `contiguous` creates a boundary) |
 | `# week: N` | informational: the first week whose features this test needs |
 
 ## 2. Types
@@ -100,20 +101,22 @@ Rules for week 1:
 2. **Identities** (i32 and bool only): `x+0`, `x*1`, `x*0→0`, `x-x→0`, `x/1`, `x%1→0`,
    `max(x,x)`, `min(x,x)`, `where(true,a,b)→a`, `where(false,a,b)→b`, `where(c,a,a)→a`,
    `cmpeq(x,x)→true`, `cmpne(x,x)→false`, `cmplt(x,x)→false`, `and(x,true)`, `or(x,false)`, `not(not x)`.
-3. **Canonical form for i32 `add`/`mul`.** Constants go on the right. Sums are flattened and
+3. **Canonical form for i32 `add`/`mul`.** Constants go on the right. Sums are flattened,
+   operands are sorted in a fixed canonical order (so `x + y` and `y + x` produce the same node), and
    *like terms are collected* (`x*2 + x*3 → x*5`, `x + x → x*2`). Constant terms are combined
    (`(x+3)+4 → x+7`). All of this is sound mod 2³², so it needs no bounds.
 4. **Bounds (interval) analysis.** Each i32 node has `[vmin, vmax]`. These are computed **exactly** and
    widened to the full i32 range whenever the exact result could leave it. Intervals propagate through
-   constants, `var`/`range`, `add`, `mul`, `max`, `min`, `where`, and `div`/`mod` by a positive constant
-   (`[amin/c, amax/c]`, and `[0, min(amax, c-1)]` when `amin ≥ 0`). Everything else gets the full range.
+   constants, `var`/`range`, `add`, `sub`, `neg`, `mul`, `max`, `min`, `where`, and `div`/`mod` by a positive constant
+   (`[c_div(amin, c), c_div(amax, c)]` using **truncating** division—not Python `//`—and `[0, min(amax, c-1)]` when `amin ≥ 0`). Everything else gets the full range.
    * `cmplt a b → true` if `vmax(a) < vmin(b)`. `→ false` if `vmin(a) ≥ vmax(b)`.
-   * `cmpeq a b → false` if the intervals don't overlap.
+   * `cmpeq a b → false` and `cmpne a b → true` if the intervals don't overlap.
    * `max a b → a` if `vmin(a) ≥ vmax(b)` (and symmetrically). Likewise for `min`.
    * any i32 node whose interval is a single point `[c, c]` → `c`.
 5. **Division and modulo by a positive constant `c`.**
-   For `e = a*c + b`, with `vmin(e) ≥ 0`, `vmin(b) ≥ 0`, and `e` provably not overflowing:
-   `e / c → a + b/c` and `e % c → b % c`. `b` may be absent (`b = 0`): `(x*2)/2 → x` when `x*2` can't overflow.
+   For a flattened linear sum `e = q*c + b` (where `q*c` collects *all* terms whose coefficient is divisible by `c`,
+   e.g. `(i*12 + j*4 + k) / 4 → (i*3 + j) + k / 4`), with `vmin(e) ≥ 0`, `vmin(b) ≥ 0`, and `e` provably not overflowing:
+   `e / c → q + b/c` and `e % c → b % c`. `b` may be absent (`b = 0`): `(x*2)/2 → x` when `x*2` can't overflow.
    Also `b % c → b` whenever `0 ≤ vmin(b)` and `vmax(b) < c`.
    The interval rule above then finishes jobs like `(4x+3)/4 → x` when `x ≥ 0`.
 
@@ -159,8 +162,8 @@ what lets `store C i (add (load C i) x)` accumulate, and `p[i] = p[i-1] + a[i]` 
 > what the program means. Value rewrites must never change memory semantics.
 
 * A chain may contain only `store`s and directly nested `end`s. To run a store *before* a loop, close it
-  first: put it in its own `end`, or use a separate buffer. (Tests never read any *other* outside
-  version of the same buffer inside a loop.)
+  first: put it in its own `end`, or use a separate buffer. (Tests never read the loop's root or any *other* outside
+  version of the same buffer both inside and outside the same loop, so hash-consed `LOAD`s on the root stay unambiguous.)
 
 * Every store whose index or value depends on a range must reach an `end` that closes that range before its
   version is used outside the loop. Using an unclosed version outside its loop is a `CompileError`.
@@ -183,7 +186,7 @@ Values may now have a **shape**. A list literal `[1 2 3]` is an i32 tensor of sh
 |---|---|---|
 | `[a b c …]` | | rank-1 tensor. Elements are literals of one dtype |
 | `expand x S…` | | broadcast. In week 4: `x` is a scalar and `S` is one size, so `expand 1 3` gives `[1 1 1]` |
-| `reduce x op=OP pop=K` | | reduces the **last K axes** with `OP ∈ {add, mul, max, min}`. The result has rank − K. `pop` defaults to 1. An unknown keyword is a compile error |
+| `reduce x op=OP pop=K` | | reduces the **last K axes** with `OP ∈ {add, mul, max, min}` (`i32`/`f32` only; `bool` is a compile error). `pop` defaults to 1; `pop=0` is a legal no-op. Reducing `max`/`min` over a zero-sized axis is a compile error. An unknown keyword is a compile error |
 | `index x i…` | | scalar element at static indices (constants) |
 | `contiguous x` | | identity, but forces `x` to be materialized into a buffer (a kernel boundary) |
 
@@ -207,7 +210,7 @@ Nested list literals build higher-rank tensors: `[[1 2] [3 4]]` has shape `(2 2)
 | `permute x [p…]` | output axis `d` is input axis `p[d]`. `p` must be a permutation |
 | `expand x [S…]` | same rank as `x`. Each axis of size 1 may grow to any size, other axes must match. A scalar may expand to any shape |
 | `pad x [[b0 a0] [b1 a1] …]` | add `b` zeros before and `a` zeros after on each axis (`b,a ≥ 0`) |
-| `shrink x [[s0 e0] …]` | keep `[s, e)` on each axis (`0 ≤ s ≤ e ≤ dim`) |
+| `shrink x [[s0 e0] …]` | keep `[s, e)` on each axis (`0 ≤ s ≤ e ≤ dim`). Note `s == e` yields a zero-sized axis (empty tensor; skip kernel launches or handle size 0 without emitting `range 0`) |
 | `flip x [axes…]` | reverse the listed axes |
 | `index x i…` | as before, now with one index per axis |
 

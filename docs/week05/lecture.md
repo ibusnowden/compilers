@@ -49,13 +49,17 @@ That's `index_math_simplifies.uir`, and why week 1 made you implement rule 5 sou
 ![pad is a guarded load](figures/pad_mask.svg)
 
 `pad` is the one movement op that introduces a **condition**. The source index `i - 1` has bounds `[-1, n]`, and week 2's
-bounds checker (correctly) rejects it. Two fixes, both fine:
+bounds checker (correctly) rejects it. Two fixes, both fine—**with one crucial soundness rule**:
 
-* **Gated load:** `LOAD(buf, idx, gate)` returns 0 when the gate is false, and the bounds check only needs `idx` in range
-  *under* the gate. Implement this with intervals refined by the gate: from `1 ≤ i`, derive `i - 1 ≥ 0`.
-* **Clamped index + select:** `where(valid, load(buf, clamp(i - 1)), 0)`. The clamp makes the bounds trivially fine.
+* **Wrap the `pad` node itself in `where(valid, inner_val, 0)`** *in addition* to keeping any inner `LOAD` safe!
+  Why? If you only push `valid` down to a gated `LOAD(buf, idx, gate)` returning `0`, then `pad(add(x, 1))` evaluates
+  `add(0, 1) = 1` in the padded region instead of `0` (`pad_alu.uir`). Always apply `where(valid, inner, 0)` at the `pad` boundary.
+* For making the inner `LOAD` in-bounds: either use a **gated load** `LOAD(buf, idx, gate)` (bounds checked *under* `gate`:
+  from `1 ≤ i`, derive `i - 1 ≥ 0`), or **clamp the index** `load(buf, clamp(i - 1, 0, dim - 1))` inside `where(valid, ..., 0)`.
 
 Gated loads come back in week 8 (GPU kernels with predicated loads) and week 9 (tensor-core tiles at matrix edges).
+
+*(Edge case: `shrink` allows `s == e`, producing a zero-sized axis like `(0,)` in `shrink.uir`. Handle empty tensors explicitly—never emit `range 0` or clamp to `[0, -1]`.)*
 
 ---
 

@@ -37,7 +37,7 @@ KWARGS = {"reduce": {"op", "pop"}, "assertclose": {"atol", "rtol"}}
 I32_MIN, I32_MAX = -2**31, 2**31 - 1
 
 # ---------------------------------------------------------------- parsing
-TOKEN = re.compile(r"\s*(?:(%[A-Za-z_][\w.]*)|(-?inf\b|nan\b|-?\d+\.\d*(?:[eE]-?\d+)?|-?\d+[eE]-?\d+)|(-?\d+)|([A-Za-z_][\w]*)|([()\[\]=]))")
+TOKEN = re.compile(r"\s*(?:(%[A-Za-z_][\w.]*)|(-?(?:inf|nan)\b|-?\d+\.\d*(?:[eE][+-]?\d+)?|-?\d+[eE][+-]?\d+)|(-?\d+)|([A-Za-z_][\w]*)|([()\[\]=]))")
 
 @dataclass(eq=False)
 class Node:
@@ -105,11 +105,15 @@ class Parser:
     kind, v = self.peek()
     if kind == "ident" and v in OPS:
       self.take()
-      args, kw = [], {}
+      args, kw, seen_kw = [], {}, False
       while self.peek()[0] is not None and self.peek() != ("p", ")"):
         if self.peek()[0] == "ident" and self.peek(1) == ("p", "="):
-          key = self.take()[1]; self.take(); kw[key] = self.atom()
-        else: args.append(self.atom())
+          key = self.take()[1]; self.take()
+          if key in kw: raise CompileError(f"line {self.line}: duplicate keyword argument {key!r}")
+          kw[key] = self.atom(); seen_kw = True
+        else:
+          if seen_kw: raise CompileError(f"line {self.line}: positional argument after keyword argument")
+          args.append(self.atom())
       n = Node(v, args, kw, line=self.line)
       if bad := set(kw) - KWARGS.get(v, set()):     # a misspelled kwarg must not silently fall back to a default
         raise CompileError(f"line {self.line}: {v} takes no keyword argument {sorted(bad)[0]!r}")
@@ -120,12 +124,19 @@ class Parser:
     if a.op == "list": a = list_to_tensor(a)
     return a
 
-def parse(src: str):
-  env, stmts, directives = {}, [], {}
-  for ln, raw in enumerate(src.splitlines(), 1):
+def parse_directives(src: str) -> dict[str, str]:
+  directives = {}
+  for raw in src.splitlines():
     code, _, comment = raw.partition("#")
-    m = re.match(r"\s*([\w-]+)\s*:\s*(.*)", comment)
-    if m and not code.strip(): directives[m.group(1)] = m.group(2).strip()
+    if code.strip(): break
+    m = re.match(r"\s*([\w-]+)\s*:\s*(\S+)", comment)
+    if m: directives[m.group(1)] = m.group(2)
+  return directives
+
+def parse(src: str):
+  env, stmts, directives = {}, [], parse_directives(src)
+  for ln, raw in enumerate(src.splitlines(), 1):
+    code, _, _ = raw.partition("#")
     if not code.strip(): continue
     m = re.match(r"\s*%([A-Za-z_][\w.]*)\s*=(.*)", code)
     if not m: raise CompileError(f"line {ln}: expected '%name = ...'")
@@ -140,14 +151,32 @@ def parse(src: str):
   return stmts, directives
 
 # ---------------------------------------------------------------- static typing
+def static_int(a, line: int) -> int:
+  """A single static i32 constant (never a list)."""
+  if isinstance(a, Node) and a.op == "const" and a.ty[1] == "i32": return int(a.value)
+  raise CompileError(f"line {line}: expected a static integer, got {a!r}")
+
 def static_ints(a) -> list[int]:
-  """A shape-like argument: a list literal of ints (possibly nested one level) or a single int."""
-  if isinstance(a, Node) and a.op == "const" and a.ty[1] == "i32": return [a.value]
+  """A flat shape-like argument: a list literal of ints or a single int."""
+  if isinstance(a, Node) and a.op == "const" and a.ty[1] == "i32": return [int(a.value)]
   if isinstance(a, Node) and a.op == "list":
     out = []
-    for x in a.value: out.extend(static_ints(x) if not (isinstance(x, Node) and x.op == "list") else [static_ints(x)])
+    for x in a.value:
+      if not (isinstance(x, Node) and x.op == "const" and x.ty[1] == "i32"):
+        raise CompileError(f"expected static integers, got {x!r}")
+      out.append(int(x.value))
     return out
   raise CompileError(f"expected static integers, got {a!r}")
+
+def static_pairs(a, line: int, op: str) -> tuple[tuple[int, int], ...]:
+  if not (isinstance(a, Node) and a.op == "list"):
+    raise CompileError(f"line {line}: {op}: expected list of [a b] pairs")
+  pairs = []
+  for item in a.value:
+    if not (isinstance(item, Node) and item.op == "list" and len(item.value) == 2):
+      raise CompileError(f"line {line}: {op}: expected [a b] pair")
+    pairs.append((static_int(item.value[0], line), static_int(item.value[1], line)))
+  return tuple(pairs)
 
 def list_to_tensor(n: Node) -> Node:
   def conv(x):
@@ -155,22 +184,22 @@ def list_to_tensor(n: Node) -> Node:
     if isinstance(x, Node) and x.op == "const": return x
     raise CompileError(f"line {n.line}: list literals may only contain literals")
   nested = conv(n)
-  flat, shape = [], []
-  def walk(x, depth):
+  def infer(x):
     if isinstance(x, list):
       if not x: raise CompileError(f"line {n.line}: empty list literal")
-      if len(shape) <= depth: shape.append(len(x))
-      elif shape[depth] != len(x): raise CompileError(f"line {n.line}: ragged list literal")
-      for y in x: walk(y, depth + 1)
-    else:
-      if depth != len(shape): raise CompileError(f"line {n.line}: ragged list literal")
-      flat.append(x)
-  walk(nested, 0)
+      child_shape, flat = infer(x[0])
+      for y in x[1:]:
+        s, f = infer(y)
+        if s != child_shape: raise CompileError(f"line {n.line}: ragged list literal")
+        flat.extend(f)
+      return (len(x),) + child_shape, flat
+    return (), [x]
+  shape, flat = infer(nested)
   dts = {c.ty[1] for c in flat}
   if len(dts) != 1: raise CompileError(f"line {n.line}: mixed dtypes in list literal")
   dt = dts.pop()
   arr = np.array([c.value for c in flat], dtype=DTYPES[dt]).reshape(shape)
-  return Node("tensor", value=arr, ty=("val", dt, tuple(shape)), line=n.line)
+  return Node("tensor", value=arr, ty=("val", dt, shape), line=n.line)
 
 def val(a, line):
   if not isinstance(a, Node): raise CompileError(f"line {line}: expected a value, got {a!r}")
@@ -212,11 +241,11 @@ def typecheck(n: Node):
     n.args = a = [val(a[0], L), a[1]]
     n.ty = ("val", a[1], a[0].ty[2])
   elif op == "var":
-    need(2); lo, hi = static_ints(a[0])[0], static_ints(a[1])[0]
+    need(2); lo, hi = static_int(a[0], L), static_int(a[1], L)
     if lo > hi: raise CompileError(f"line {L}: var: empty interval")
     n.value, n.ty = (lo, hi), ("val", "i32", ())
   elif op == "range":
-    need(1); N = static_ints(a[0])[0]
+    need(1); N = static_int(a[0], L)
     if N <= 0: raise CompileError(f"line {L}: range size must be positive")
     n.value, n.ty = N, ("val", "i32", ())
   elif op in ("assert", "assertclose"):
@@ -227,7 +256,15 @@ def typecheck(n: Node):
     else:
       need(2); n.args = a = [val(x, L) for x in a]
       if a[0].ty[1:] != a[1].ty[1:]: raise CompileError(f"line {L}: {op}: type/shape mismatch {a[0].ty[1:]} vs {a[1].ty[1:]}")
-      if op == "assertclose" and a[0].ty[1] != "f32": raise CompileError(f"line {L}: assertclose needs f32")
+      if op == "assertclose":
+        if a[0].ty[1] != "f32": raise CompileError(f"line {L}: assertclose needs f32")
+        for k in ("atol", "rtol"):
+          if k in n.kw:
+            kv = n.kw[k]
+            if not (isinstance(kv, Node) and kv.op == "const" and kv.ty[1] in ("f32", "i32")):
+              raise CompileError(f"line {L}: assertclose: {k} must be a numeric constant")
+            if math.isnan(float(kv.value)) or float(kv.value) < 0:
+              raise CompileError(f"line {L}: assertclose: {k} must be non-negative")
     n.ty = ("val", "bool", ())
   elif op == "prove":
     need(1); x = val(a[0], L)
@@ -241,7 +278,7 @@ def typecheck(n: Node):
       if len(t.ty[2]) != 1 or t.ty[1] != a[0]: raise CompileError(f"line {L}: buffer initializer must be a flat list of {a[0]}")
       n.value, size = t.value.copy(), t.ty[2][0]
     else:
-      size = static_ints(a[1])[0]
+      size = static_int(a[1], L)
       if size <= 0: raise CompileError(f"line {L}: buffer size must be positive")
       n.value = np.zeros(size, dtype=DTYPES[a[0]])
     n.ty = ("buf", a[0], size, next(_bufid))
@@ -262,9 +299,13 @@ def typecheck(n: Node):
     if not isinstance(a[0], Node) or a[0].ty[0] != "buf": raise CompileError(f"line {L}: end: first argument must be a buffer")
     for r in a[1:]:
       if not isinstance(r, Node) or r.op != "range": raise CompileError(f"line {L}: end: expected ranges")
+    if len({id(r) for r in a[1:]}) != len(a[1:]):
+      raise CompileError(f"line {L}: end: duplicate range")
     n.ty = a[0].ty
   elif op == "expand":
+    if len(a) < 2: raise CompileError(f"line {L}: expand needs a tensor and a target shape")
     x = val(a[0], L); shape = tuple(int(s) for s in flat_shape(a[1:]))
+    if any(s <= 0 for s in shape): raise CompileError(f"line {L}: expand dimensions must be positive: {shape}")
     xs = x.ty[2]
     if xs != () and (len(xs) != len(shape) or any(s != d and s != 1 for s, d in zip(xs, shape))):
       raise CompileError(f"line {L}: cannot expand {xs} to {shape}")
@@ -273,23 +314,27 @@ def typecheck(n: Node):
     need(1); x = val(a[0], L)
     rop = n.kw.get("op"); pop = n.kw.get("pop")
     if rop not in ("add", "mul", "max", "min"): raise CompileError(f"line {L}: reduce: bad op {rop!r}")
-    pop = static_ints(pop)[0] if pop is not None else 1
+    pop = static_int(pop, L) if pop is not None else 1
     if not 0 <= pop <= len(x.ty[2]): raise CompileError(f"line {L}: reduce: pop={pop} on rank {len(x.ty[2])}")
     if x.ty[1] == "bool": raise CompileError(f"line {L}: reduce on bool")
+    if rop in ("max", "min") and pop > 0 and any(d == 0 for d in x.ty[2][len(x.ty[2]) - pop:]):
+      raise CompileError(f"line {L}: reduce {rop} over zero-sized axis")
     n.args, n.value, n.ty = [x], (rop, pop), ("val", x.ty[1], x.ty[2][:len(x.ty[2]) - pop])
   elif op == "index":
-    x = val(a[0], L); idx = [static_ints(i)[0] for i in a[1:]]
+    if len(a) < 1: raise CompileError(f"line {L}: index needs a tensor")
+    x = val(a[0], L); idx = [static_int(i, L) for i in a[1:]]
     if len(idx) != len(x.ty[2]): raise CompileError(f"line {L}: index: need {len(x.ty[2])} indices")
     if any(not 0 <= i < d for i, d in zip(idx, x.ty[2])): raise CompileError(f"line {L}: index out of bounds")
     n.args, n.value, n.ty = [x], tuple(idx), ("val", x.ty[1], ())
   elif op == "contiguous":
     need(1); x = val(a[0], L); n.args, n.ty = [x], x.ty
   elif op in ("reshape", "permute", "pad", "shrink", "flip"):
+    if len(a) < 2: raise CompileError(f"line {L}: {op} needs a tensor and an argument")
     x = val(a[0], L); xs = x.ty[2]
     if op in ("reshape", "permute", "flip"): arg = tuple(flat_shape(a[1:]))
     else:
-      need(2); arg = tuple(tuple(p) for p in static_ints(a[1]))
-      if len(arg) != len(xs) or any(len(p) != 2 for p in arg): raise CompileError(f"line {L}: {op}: need one pair per axis")
+      need(2); arg = static_pairs(a[1], L, op)
+      if len(arg) != len(xs): raise CompileError(f"line {L}: {op}: need one pair per axis")
     if op == "reshape":
       if any(s <= 0 for s in arg) or math.prod(arg) != math.prod(xs): raise CompileError(f"line {L}: cannot reshape {xs} to {arg}")
       out = arg
@@ -449,7 +494,8 @@ class Evaluator:
       if not isinstance(x, Node) or id(x) in seen: continue
       seen.add(id(x))
       if x.ty[0] == "buf":
-        if free_syms(x): raise CompileError(f"line {n.line}: reads a store whose range is not closed by `end`")
+        if any(s.op == "range" for s in free_syms(x)):
+          raise CompileError(f"line {n.line}: reads a store whose range is not closed by `end`")
         continue
       stack.extend(x.args)
     syms = sorted(free_syms(n), key=lambda s: s.line)
@@ -457,9 +503,12 @@ class Evaluator:
       raise CompileError(f"line {n.line}: assert depends on a symbolic var")
     domains = [range(s.value[0], s.value[1] + 1) if s.op == "var" else range(s.value) for s in syms]
     total = math.prod(len(d) for d in domains)
-    if total > 200_000:   # sample: endpoints + random points
+    if total > 200_000:   # sample: endpoints + random points (avoid 2^k blowup for many vars)
       rng = np.random.default_rng(0)
-      pts = list(itertools.product(*[(d[0], d[-1]) for d in domains]))
+      if len(domains) <= 12:
+        pts = list(itertools.product(*[(d[0], d[-1]) for d in domains]))
+      else:
+        pts = [tuple(d[0] if rng.integers(0, 2) == 0 else d[-1] for d in domains) for _ in range(4_096)]
       pts += [tuple(int(rng.integers(d[0], d[-1] + 1)) for d in domains) for _ in range(20_000)]
     else: pts = itertools.product(*domains)
     for p in pts:
@@ -487,10 +536,7 @@ def run(src: str, verbose=False):
 
 def check_file(path, verbose=False) -> tuple[bool, str]:
   src = open(path).read()
-  expect = "pass"
-  for line in src.splitlines():
-    m = re.match(r"\s*#\s*expect\s*:\s*(\S+)", line)
-    if m: expect = m.group(1)
+  expect = parse_directives(src).get("expect", "pass")
   try:
     run(src, verbose); got = "pass"; msg = ""
   except CompileError as e: got, msg = "compile-error", str(e)

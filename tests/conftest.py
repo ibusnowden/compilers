@@ -11,13 +11,15 @@ pytest plugin: every `*.uir` file under tests/ is one test.
 Directives understood in .uir files (see docs/uir-spec.md):
     # expect: pass | compile-error | assert-fail
     # max-kernels: N
+    # min-kernels: N
 """
 import os, re, sys, pathlib
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "compiler"))
-if os.environ.get("UC_TORCH_SHIM") == "1":
+USE_TORCH_SHIM = os.environ.get("UC_TORCH_SHIM") == "1"
+if USE_TORCH_SHIM:
   sys.path.insert(0, str(ROOT / "reference" / "torch_shim"))
 sys.path.insert(0, str(ROOT / "reference"))
 sys.path.insert(0, str(ROOT / "tests"))
@@ -25,11 +27,11 @@ sys.path.insert(0, str(ROOT / "tests"))
 USE_ORACLE = os.environ.get("UC_ORACLE") == "1"
 
 def pytest_collect_file(parent, file_path):
-  if file_path.suffix == ".uir":
+  if file_path.suffix == ".uir" and not USE_TORCH_SHIM:
     return UirFile.from_parent(parent, path=file_path)
 
-# the oracle only understands .uir files: don't even import the Python tests
-collect_ignore_glob = ["*/test_*.py"] if USE_ORACLE else []
+# the oracle only understands .uir files; the torch shim only implements weeks 6+
+collect_ignore_glob = ["*/test_*.py"] if USE_ORACLE else (["week01/test_*.py"] if USE_TORCH_SHIM else [])
 
 class UirFile(pytest.File):
   def collect(self):
@@ -38,7 +40,9 @@ class UirFile(pytest.File):
 def directives(src: str) -> dict:
   out = {}
   for line in src.splitlines():
-    m = re.match(r"\s*#\s*([\w-]+)\s*:\s*(\S+)", line)
+    code, _, comment = line.partition("#")
+    if code.strip(): break
+    m = re.match(r"\s*([\w-]+)\s*:\s*(\S+)", comment)
     if m: out[m.group(1)] = m.group(2)
   return out
 
@@ -64,10 +68,14 @@ class UirItem(pytest.Item):
     except AssertFailure as e: got, msg = "assert-fail", str(e)
     if got != expect:
       raise UirFailure(f"expected {expect}, got {got}" + (f": {msg}" if msg else ""))
-    if not USE_ORACLE and "max-kernels" in d and got == "pass":
+    if not USE_ORACLE and got == "pass":
       k = getattr(result, "kernels", None)
-      if k is None or k > int(d["max-kernels"]):
-        raise UirFailure(f"used {k} kernels, the limit is {d['max-kernels']}")
+      if "max-kernels" in d:
+        if k is None or k > int(d["max-kernels"]):
+          raise UirFailure(f"used {k} kernels, the limit is {d['max-kernels']}")
+      if "min-kernels" in d:
+        if k is None or k < int(d["min-kernels"]):
+          raise UirFailure(f"used {k} kernels, expected at least {d['min-kernels']}")
 
   def repr_failure(self, excinfo):
     if isinstance(excinfo.value, UirFailure):

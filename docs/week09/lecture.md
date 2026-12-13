@@ -38,7 +38,8 @@ expression of the upcast axes, in terms of `threadIdx.x % 32`. Once more: index 
 
 * `f16`: 5-bit exponent, so it overflows at 65504. Fine for inputs, not for sums: always accumulate in f32.
 * `bf16`: f32's 8-bit exponent with a 7-bit mantissa. It has the range of f32 and ~3 significant digits. It's the training default.
-* Casts: `__float2bfloat16_rn` (round to nearest even). Test bit-exactness against torch (`test_bf16_roundtrip`).
+* Casts: `__float2bfloat16_rn` (round to nearest even; pass `-I<cuda>/include` to NVRTC for `<cuda_bf16.h>`, or emit
+  inline PTX `cvt.rn.bf16.f32`). Test bit-exactness against torch (`test_bf16_roundtrip`).
 
 ---
 
@@ -58,17 +59,20 @@ The hierarchy, as range splits:
 ### Shared memory without bank conflicts
 
 Shared memory has 32 banks, 4 bytes wide. A warp reading a column of a row-major 64-wide tile hits one bank 32 times:
-a 32-way conflict. Fixes: pad rows by 8 halves, or **swizzle**, XOR the column with the row (`col ^ (row % 8)`)
-in the index expression. `ldmatrix` loads 8×8 sub-tiles in exactly the layout `mma` wants. Swizzling is just
-another index rewrite, and your bounds checker should still prove every access in range.
+a 32-way conflict. Fixes: pad rows by 8 halves, or **chunk-level swizzle**, XOR the **16-byte chunk** index with the
+row (`col ^ ((row % 8) << 3)` in bf16 elements, NOT `col ^ (row % 8)`, which would scramble elements inside a 16-byte
+vector and break `cp.async`/`ldmatrix` alignment!). `ldmatrix` loads 8×8 sub-tiles in exactly the layout `mma` wants.
+Swizzling is just another index rewrite, and your bounds checker should still prove every access in range.
 
-### Pipelining
+### Pipelining *(stretch — dynamic shared memory > 48 KB)*
 
 ![Double buffering hides the loads](figures/pipeline_smem.svg)
 
 `cp.async` copies global → shared without going through registers, and lets the warp continue. With 2–4 stages,
-the loads for k-tile t+1 (or t+3) overlap the MMAs for tile t. In the IR this is a `LOAD`/`STORE` pair moved one
-iteration ahead, plus `cp.async.wait_group` barriers. Get it working with 2 stages before trying more.
+the loads for k-tile t+1 (or t+3) overlap the MMAs for tile t. Note: a 128×64 A-tile + 64×128 B-tile in bf16 is 32 KB
+per stage (64 KB for 2 stages), exceeding CUDA's 48 KB static `__shared__` limit—you must use `extern __shared__` and
+call `cuFuncSetAttribute(fn, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_MEMORY_SIZE, smem_bytes)` before launching! Get a
+single-stage GEMM working first; treat multi-stage pipelining + XOR swizzling as v2 stretch work.
 
 ### Epilogue fusion
 
@@ -109,24 +113,24 @@ and S and P live in registers. Two tensor-core GEMMs per key block: `Q·Kᵀ` an
 
 ### In uc
 
-There are two ways to get there. Pick one and write down why.
-
-1. **A fusion rule:** recognize the `max → sub → exp → sum → div` and `matmul` pattern in the scheduled graph and replace
-   it with a hand-written attention kernel template. It's quick, and it's not a compiler.
-2. **A general reduce with a custom combine:** generalize `REDUCE` to carry a tuple accumulator `(m, ℓ, O)` and a combine
-   function. Then softmax-times-V *is* a reduce over the key axis, and rangeify, tensor-core actions, and tiling apply
-   as usual. It's harder, and it's how a compiler should do it.
+For v1, build a clean **single-kernel tiled online-softmax attention** (fused forward rule in the scheduler, or a
+custom kernel with an explicit backward / recompute hook if you train with it in week 11). Note that generalizing
+`REDUCE` to a tuple `(m, ℓ, O)` is genuinely subtle because online softmax nests **two** dependent contractions
+(`Q·Kᵀ` and `P·V`) with an intra-tile `max`/`exp`/`sum` between them—treating it as a dedicated fused attention op
+in v1 (and exploring general multi-contraction fusion in weeks 12–14) is cleaner and far more honest.
 
 Causal masking: skip key blocks entirely above the diagonal (half the FLOPs), and mask only the diagonal block.
 With GQA, the K/V head index is `q_head // (H / H_kv)`: index math again.
 
-The backward pass (week 11 training) recomputes S and P from Q, K, V and the saved `m`, `ℓ`. Don't save P.
+The backward pass (week 11 training stretch) recomputes S and P from Q, K, V and the saved `m`, `ℓ` (or uses standard
+unfused attention for tiny-scale verified training in `test_train.py`). Don't save P for long contexts.
 FlashAttention-2 reorders the loops to parallelize over query blocks and cut non-matmul FLOPs. FlashAttention-3 uses
 `wgmma`, TMA, and warp specialization on Hopper. Read both papers after your version works.
 
-### Targets (H100, vs PyTorch)
+### Targets (vs PyTorch on your GPU)
 
-bf16 GEMM 8192 ≥ 50% · conv 3×3 (ResNet-50 shape) ≥ 30% · causal flash attention ≥ 40% · T = 65536 runs in one kernel without running out of memory.
+v1 hand-written targets: bf16 GEMM 4096 ≥ 20% · conv 3×3 (ResNet-50 shape) ≥ 15% · causal flash attention ≥ 20% · T = 32768 runs in one kernel without OOM.
+(H100 v2 stretch with `cp.async` pipelining + swizzling: GEMM 8192 ≥ 50%, conv ≥ 30%, flash attention ≥ 40%.)
 
 ### Common mistakes that compound
 

@@ -36,20 +36,25 @@ H100 SXM numbers to keep in your head: 132 SMs, ~3.35 TB/s HBM3, 50 MB L2, ~67 T
 
 ```python
 nvrtc = ctypes.CDLL("libnvrtc.so"); cuda = ctypes.CDLL("libcuda.so")
-check(cuda.cuInit(0)); check(cuda.cuDeviceGet(byref(dev), 0)); check(cuda.cuCtxCreate(byref(ctx), 0, dev))
+# Retain the primary context (cuDevicePrimaryCtxRetain + cuCtxSetCurrent) so PyTorch/tools share the same context,
+# and always bind the `_v2` driver symbols (`cuMemAlloc_v2`, `cuMemcpyHtoD_v2`, `cuMemcpyDtoH_v2`) for 64-bit sizes!
+check(cuda.cuInit(0)); check(cuda.cuDeviceGet(byref(dev), 0))
+check(cuda.cuDevicePrimaryCtxRetain(byref(ctx), dev)); check(cuda.cuCtxSetCurrent(ctx))
 
 prog = ctypes.c_void_p()
 check(nvrtc.nvrtcCreateProgram(byref(prog), src.encode(), b"k.cu", 0, None, None))
-opts = [b"--gpu-architecture=sm_90", b"-default-device", b"--use_fast_math=false"]
+# Query compute capability (major, minor) via cuDeviceGetAttribute; fast math is OFF by default (never pass --use_fast_math=false!)
+opts = [f"--gpu-architecture=compute_{major}{minor}".encode(), b"-default-device"]
 check(nvrtc.nvrtcCompileProgram(prog, len(opts), (c_char_p * len(opts))(*opts)))   # on error, print the log
 ... nvrtcGetPTXSize / nvrtcGetPTX ...
 check(cuda.cuModuleLoadData(byref(mod), ptx)); check(cuda.cuModuleGetFunction(byref(fn), mod, b"kernel"))
 check(cuda.cuLaunchKernel(fn, gx, gy, gz, bx, by, bz, smem, stream, kernel_params, None))
 ```
 
-About 150 lines covers context, memory (`cuMemAlloc`, `cuMemcpyHtoD/DtoH`), modules, launches, events for timing, and
-error strings. Generate the `ctypes` declarations by hand from `cuda.h`: it's tedious, and you'll understand every
-call your runtime makes. (AMD: the same structure with `hiprtc` and `libamdhip64`. The renderer barely changes.)
+About 150 lines covers context, memory (`cuMemAlloc_v2`, `cuMemcpyHtoD_v2/DtoH_v2`), `uc.sync()` (`cuCtxSynchronize`),
+modules, launches, events for timing, and error strings. Generate the `ctypes` declarations by hand from `cuda.h`:
+it's tedious, and you'll understand every call your runtime makes. (AMD: the same structure with `hiprtc` and
+`libamdhip64`. The renderer barely changes.)
 
 ### Rendering CUDA
 
@@ -61,8 +66,9 @@ UOps (`SPECIAL` with an axis and a size); `__shared__` buffers (`DEFINE_LOCAL`);
 
 ![Mapping ranges onto the grid](figures/axis_map.svg)
 
-Binding is one more optimization action: `bind(r, blockIdx.x)`. A range bound to a hardware index stops being a loop.
-Its UOp is replaced by `blockIdx.x * BLOCK + threadIdx.x`, plus a guard when the size isn't a multiple. Defaults:
+Binding is one more optimization action: after `split(r, BLOCK)` produces `(r_o, r_i)`, `bind(r_o, blockIdx.x)` and
+`bind(r_i, threadIdx.x)` turn those ranges into hardware indices (stopping them from being loops), so the flattened
+index becomes `blockIdx.x * BLOCK + threadIdx.x`, plus a guard when the size isn't a multiple. Defaults:
 
 * elementwise: flatten all output ranges, split into `(blocks, 256 threads)`, upcast 4 for `float4` loads.
 * matmul-like: 2-D blocks over `(i, j)`, threads over a sub-tile, a register tile per thread (week 7's upcast).
@@ -80,21 +86,21 @@ coalesced, `__syncthreads()`, write coalesced.
 
 ## Lecture 8.3 — Competitive kernels
 
-**Elementwise** (target: ≥ 80% of torch): grid-stride or one element per thread with 4-wide vectors, enough blocks to
-fill 132 SMs several times over. That's it. If you're at 50%, look at the vector width and the index math in the SASS
+**Elementwise** (v1 target: ≥ 60% of torch; stretch: 80%): grid-stride or one element per thread with 4-wide vectors, enough blocks to
+fill all SMs several times over. That's it. If you're slow, look at the vector width and the index math in the SASS
 (`cuobjdump -sass`).
 
-**Reductions** (≥ 70%): a two-stage design. Stage 1: each block reduces a contiguous chunk. Each thread accumulates
+**Reductions** (v1: ≥ 50%; stretch: 70%): a two-stage design. Stage 1: each block reduces a contiguous chunk. Each thread accumulates
 several elements serially (`upcast`), then a warp reduces with `__shfl_xor_sync` (5 steps for 32 lanes), then warp
 results go through shared memory, then one write per block. Stage 2: one block reduces the partials. Sizes that aren't
 a multiple of the block size (`test_reduce_sizes`) need guards with the reduction's identity.
 
-**Softmax** (≥ 60%): one block (or warp) per row. Max, exp-and-sum, and divide in one kernel with the row in
+**Softmax** (v1: ≥ 40%; stretch: 60%): one block (or warp) per row. Max, exp-and-sum, and divide in one kernel with the row in
 registers or shared memory, so each element is read from HBM once. Week 4's materialization policy would make this three
 kernels. Teach the scheduler that a reduce whose consumers are all in the same row can stay **inside** the kernel
 (a block-level reduction). This is the first GPU-specific scheduling rule.
 
-**SGEMM without tensor cores** (≥ 50% of torch FP32 with TF32 off): blocks of 128×128 outputs, a K-loop with tiles of
+**SGEMM without tensor cores** (v1: ≥ 25% of torch FP32 with TF32 off; stretch: 50%): blocks of 128×128 outputs, a K-loop with tiles of
 A and B staged in shared memory, each thread computing an 8×8 register tile from shared memory, vectorized global
 loads. It's week 7's schedule, mapped to the GPU's levels.
 

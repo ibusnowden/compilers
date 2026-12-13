@@ -50,6 +50,8 @@ def ranges_of(u):        # memoized
 
 Note the `LOAD` case: a load of the loop-carried root depends on the loop **even if its index doesn't**, because its
 value changes every iteration. Forgetting this hoists `load C[0]` out of the accumulation loop and gives you the wrong sum.
+(Watch out for hash-consing: `load %b 0` outside a loop and `load %b 0` inside the loop would merge into one UOp unless
+your parser/IR distinguishes loop-carried loads or programs never read the same root outside and inside the same `end`.)
 
 **Loop-invariant code motion falls out for free.** `(load %k 0) * 3` depends on no range, so it's placed before the
 loop (`loop_invariant.uir`).
@@ -74,7 +76,7 @@ Linearize into a flat list with explicit loop markers, then print one line per U
 | `RANGE` (opening) | `for (int r3 = 0; r3 < 16; r3++) {` |
 | `END` | `}` (one per closed range) |
 | `CONST` | inline the literal (`1.5f`, `-7`, `1`), or `INFINITY` / `NAN` from `<math.h>` |
-| ALU | `int v7 = v3 + v5;` with C operators. `max` → `(a > b ? a : b)` for ints, `fmaxf` for floats |
+| ALU | `int v7 = v3 + v5;` with C operators. `max` → `(a > b ? a : b)` for ints; NaN-propagating helper for floats (see below) |
 | `LOAD` | `float v9 = buf2[v8];` |
 | `STORE` | `buf2[v8] = v9;` |
 | `CAST` | `(float)v3`, `(int)v4` (C truncates toward zero, like UIR), `(v5 != 0)` for bool |

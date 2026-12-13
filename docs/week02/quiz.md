@@ -12,9 +12,9 @@
 
 <details><summary>answer</summary>RAW (true), WAW (output), WAR (anti). WAR is implicit: the overwriting store doesn't point at the loads of the old version.</details>
 
-**4.** Give a two-statement pattern that has no valid in-place schedule. How do you fix it?
+**4.** Give a two-statement pattern that has no valid in-place schedule, and explain why pure WAR cycle detection misses it. How do you fix it?
 
-<details><summary>answer</summary>A fork: `x = store b0 0 1` and `y = store b0 1 2`, with both x and y read later. Copy b0 for one branch.</details>
+<details><summary>answer</summary>A fork: `x = store b0 0 1` and `y = store b0 1 2` (`fork.uir`), with both `x` and `y` read later and **no loads of `b0`**. Because nothing loads `b0`, there are zero WAR edges and therefore **no cycle**. Detect forks structurally first (version out-degree > 1 among live stores) and insert a `COPY` of `b0` for one branch.</details>
 
 **5.** `load %b (load %idx 0)` is rejected even though `%idx` contains only valid indices. Why, and what's the idiomatic fix?
 
@@ -39,3 +39,14 @@
 **10.** What does differential testing compare, and why is it valuable from week 3 on?
 
 <details><summary>answer</summary>The same program on two implementations (interpreter vs. C, later C vs. CUDA, unoptimized vs. optimized). Any difference is a bug in one of them, without anyone having to write the expected answer.</details>
+
+**11. (Hand-trace)** Draw the dependency + WAR edges for:
+```
+%b0 = buffer i32 [10 20]
+%b1 = store %b0 0 99
+%idx = load %b1 0
+%old = load %b0 (mod %idx 2)
+```
+Is there a cycle? Which node gets copied, and what is the valid execution order after copying?
+
+<details><summary>answer</summary>Data edges: `%b0 → %b1 → %idx → %old`, `%b0 → %old`. WAR edge: `%old → %b1` (since `%old` loads `%b0` which `%b1` overwrites). That creates the cycle `%b1 → %idx → %old → %b1`. Fix: insert `%b0_copy = copy %b0` *before* `%b1`, then rewrite `%old` to load `%b0_copy`: order is `%b0 → %b0_copy → %b1 → %idx → %old` (yielding `20`).</details>

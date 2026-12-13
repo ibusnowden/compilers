@@ -34,4 +34,12 @@
 
 **9.** Your C backend gives `0.30000001` where the interpreter gives `0.3` for a float expression. Name two flags or rendering choices that could cause it.
 
-<details><summary>answer</summary>FMA contraction (`-ffp-contract` defaulting to fused on some targets), `-ffast-math` reassociation, or rendering float literals with too few digits (print with `%.9g` or as hex floats).</details>
+<details><summary>answer</summary>FMA contraction (`-ffp-contract` defaulting to fused on some targets), `-ffast-math` reassociation, or rendering float literals with too few digits (print with `%.9g` or as hex floats, and don't forget the `f` suffix so C doesn't promote to `double`).</details>
+
+**10. (Bug hunt)** A student renders `UOp.const(dtypes.i32, -2147483648)` as `-2147483648` in C and gets a compiler warning or wrong type (`long` instead of `int`). Why, and how should it be rendered?
+
+<details><summary>answer</summary>In C, `-2147483648` is unary `-` applied to the positive literal `2147483648`, which overflows 32-bit `int` and becomes `long`/`long long`. Render `INT32_MIN` as `(-2147483647 - 1)` or `INT32_MIN`.</details>
+
+**11. (Hand-trace)** Suppose a program has `%before = load %b 0` *outside* an `end` loop whose chain root is `%b`, and `%inside = load %b 0` *inside* the loop. What happens in a hash-consed UOp graph, and how does a Level-2 Loop IR with explicit `ACC` avoid this trap?
+
+<details><summary>answer</summary>Hash-consing merges both `load %b 0` statements into the exact same UOp object, so `is_loop_carried(u.src[0])` cannot tell the outside load from the inside load. In Level-2 Loop IR (`docs/v1-design.md`), reductions use explicit `REDUCE`/`ACC` nodes rather than aliasing a buffer root across loop boundaries.</details>

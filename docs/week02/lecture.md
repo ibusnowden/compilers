@@ -86,18 +86,19 @@ WAR edges are the ones the graph doesn't contain. Here's the rule:
 
 ### Building the schedule
 
-1. Find each buffer's **version chain**: `b0 → b1 → b2 → …`, linked by `store`s.
-2. For each version `v` with a successor store `s = store v …`, add an ordering edge `load(v) → s` for every load of `v`.
-3. Toposort with these extra edges.
+1. Find each buffer's **version graph**: `b0 → b1 → b2 → …`, linked by `store`s.
+2. **Detect forks structurally first:** if a live version `v` has **two or more live `store` successors**
+   (`x = store b0 …` and `y = store b0 …`, as in `fork.uir`), two futures cannot share one allocation—even when
+   nothing loads `b0` (so there are zero WAR edges and no cycle!). Insert a `COPY` of `v` into a fresh buffer for
+   one branch before building WAR edges.
+3. For each remaining linear version `v` with a unique successor store `s = store v …`, add an ordering edge
+   `load(v) → s` for every load of `v`.
+4. Toposort with these extra edges.
 
-If the extra edges make a **cycle**, there is no valid in-place order. Two shapes cause it:
-
-* **Forks:** `x = store b0 …` and `y = store b0 …`. Two futures of one version can't share one allocation.
-* **Old reads that depend on new versions:** `load b0 (load b1 0)` must run before `b1`'s store, and also after it.
-
-The fix is the one every compiler uses: **copy**. Materialize `b0` into a fresh buffer for one of the branches and
-rewrite its users to point at the copy. Detect the cycle, pick the cheaper side, insert `COPY`. In practice forks
-are rare (week 6's `assign` is the main source), so simple and correct beats clever.
+If step 4 finds a **cycle**, an old read depends on a newer version (`load b0 (load b1 0)` must run before `b1`'s
+store and also after it). Break the cycle the same way: **copy** `b0` into a fresh buffer before `b1`'s store and
+rewrite the conflicting load to read the copy. In practice forks and WAR cycles are rare (week 6's `assign` is the
+main source), so simple and correct beats clever.
 
 ### Rewrites on memory
 

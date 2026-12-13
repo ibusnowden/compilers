@@ -12,7 +12,9 @@ _U2T = {v: k for k, v in _T2U.items()}
 
 def _dev(d):
   d = d or os.environ.get("UC_DEVICE", "CPU")
-  if isinstance(d, tuple): return d, "cpu"
+  if isinstance(d, tuple):
+    first = d[0].upper() if d else "CPU"
+    return d, ("cuda" if first.startswith("CUDA") and torch.cuda.is_available() else "cpu")
   if d.upper().startswith("CUDA") and torch.cuda.is_available(): return d.upper(), "cuda"
   return d.upper(), "cpu"
 
@@ -22,19 +24,25 @@ class Tensor:
 
   def __init__(self, data, dtype: DType | None = None, device=None, requires_grad=False):
     name, tdev = _dev(device)
-    if isinstance(data, Tensor): t = data.t
-    elif isinstance(data, torch.Tensor): t = data
+    if isinstance(data, Tensor):
+      t = data.t.detach().clone() if requires_grad else data.t
+    elif isinstance(data, torch.Tensor):
+      t = data.detach().clone() if requires_grad else data
     else:
       arr = np.asarray(data)
       if dtype is None:
         if arr.dtype.kind == "f": dtype = dtypes.f32
         elif arr.dtype.kind in "iu": dtype = dtypes.i32
         elif arr.dtype.kind == "b": dtype = dtypes.bool
-      t = torch.from_numpy(np.ascontiguousarray(arr.astype(arr.dtype if dtype is None or dtype.np is None else dtype.np)))
+      casted = arr.astype(arr.dtype if dtype is None or dtype.np is None else dtype.np)
+      if casted.ndim == 0:
+        t = torch.tensor(casted.item(), dtype=_U2T[dtype] if dtype is not None else None)
+      else:
+        t = torch.from_numpy(np.ascontiguousarray(casted))
     if dtype is not None: t = t.to(_U2T[dtype])
     self.t = t.to(tdev)
     self._device = name
-    if requires_grad: self.t.requires_grad_(True)
+    if requires_grad: self.t = self.t.detach().clone().requires_grad_(True)
 
   @staticmethod
   def _wrap(t, device="CPU"):
@@ -47,9 +55,9 @@ class Tensor:
   @staticmethod
   def ones(*shape, dtype=dtypes.f32, device=None, requires_grad=False): return Tensor(torch.ones(_shape(shape), dtype=_U2T[dtype]), device=device, requires_grad=requires_grad)
   @staticmethod
-  def full(shape, value, dtype=None, device=None):
+  def full(shape, value, dtype=None, device=None, requires_grad=False):
     dtype = dtype or (dtypes.f32 if isinstance(value, float) else dtypes.bool if isinstance(value, bool) else dtypes.i32)
-    return Tensor(torch.full(_shape((shape,)), value, dtype=_U2T[dtype]), device=device)
+    return Tensor(torch.full(_shape((shape,)), value, dtype=_U2T[dtype]), device=device, requires_grad=requires_grad)
   @staticmethod
   def empty(*shape, dtype=dtypes.f32, device=None): return Tensor.zeros(*shape, dtype=dtype, device=device)
   @staticmethod
@@ -98,13 +106,17 @@ class Tensor:
     name, tdev = _dev(device); return Tensor._wrap(self.t.to(tdev), name)
   def cast(self, dtype): return self._w(self.t.to(_U2T[dtype]))
   def assign(self, other):
-    o = other.t if isinstance(other, Tensor) else torch.as_tensor(other)
+    o = other.t if isinstance(other, Tensor) else torch.as_tensor(other, dtype=self.t.dtype, device=self.t.device)
     with torch.no_grad(): self.t.copy_(o)
     return self
   def uir(self): return "# (torch shim: no UOps)"
   def shard(self, devices, axis=None):
     if axis is not None and self.shape[axis] % len(devices): raise ValueError("uneven shard")
-    return Tensor._wrap(self.t, tuple(devices))
+    name, tdev = _dev(tuple(devices))
+    t = self.t.to(tdev)
+    if self.t.requires_grad:
+      t = t.detach().clone().requires_grad_(True)
+    return Tensor._wrap(t, name)
   def __repr__(self): return f"<Tensor {self.shape} {self.dtype} {self._device}>"
 
   # ---- autograd
@@ -130,7 +142,12 @@ class Tensor:
     if not self.t.is_floating_point() and not (isinstance(x, float) or (isinstance(x, Tensor) and x.t.is_floating_point())):
       raise TypeError("int / int: cast first")
     return self._w(self.t / self._o(x))
-  def __rtruediv__(self, x): return self._w(self._o(x) / self.t)
+  def __rtruediv__(self, x):
+    if not self.t.is_floating_point() and not (isinstance(x, float) or (isinstance(x, Tensor) and x.t.is_floating_point())):
+      raise TypeError("int / int: cast first")
+    return self._w(self._o(x) / self.t)
+  def __mod__(self, x): return self._w(torch.fmod(self.t, self._o(x)))
+  def __rmod__(self, x): return self._w(torch.fmod(self._o(x), self.t))
   def __neg__(self): return self._w(-self.t)
   def __pow__(self, k): return self._w(self.t ** k)
   def __matmul__(self, x): return self._w(self.t @ x.t)
@@ -168,7 +185,9 @@ class Tensor:
   # ---- reductions
   def _reduce(self, fn, axis, keepdim, **kw):   # axis=None means every axis
     return self._w(fn(self.t, dim=tuple(range(self.ndim)) if axis is None else axis, keepdim=keepdim, **kw))
-  def sum(self, axis=None, keepdim=False): return self._reduce(torch.sum, axis, keepdim)
+  def sum(self, axis=None, keepdim=False):
+    kw = {"dtype": self.t.dtype} if self.t.dtype in (torch.int8, torch.uint8, torch.int32, torch.int64) else {}
+    return self._reduce(torch.sum, axis, keepdim, **kw)
   def mean(self, axis=None, keepdim=False): return self._reduce(torch.mean, axis, keepdim)
   def max(self, axis=None, keepdim=False): return self._reduce(torch.amax, axis, keepdim)
   def min(self, axis=None, keepdim=False): return self._reduce(torch.amin, axis, keepdim)
@@ -183,6 +202,7 @@ class Tensor:
   def permute(self, *order): return self._w(self.t.permute(*_shape(order)))
   def expand(self, *shape): return self._w(self.t.expand(*_shape(shape)))
   def pad(self, padding):
+    if any(b < 0 or a < 0 for b, a in padding): raise ValueError("negative padding not allowed")
     flat = [x for b, a in reversed(padding) for x in (b, a)]
     return self._w(F.pad(self.t, flat))
   def shrink(self, arg): return self._w(self.t[tuple(slice(s, e) for s, e in arg)])
@@ -193,6 +213,8 @@ class Tensor:
   def squeeze(self, d): return self._w(self.t.squeeze(d))
   def __getitem__(self, idx):
     if isinstance(idx, Tensor): return self._w(self.t[idx.t.long()])
+    if isinstance(idx, tuple):
+      idx = tuple(i.t.long() if isinstance(i, Tensor) else i for i in idx)
     return self._w(self.t[idx])
   @staticmethod
   def cat(*ts, dim=0): return ts[0]._w(torch.cat([t.t for t in ts], dim))

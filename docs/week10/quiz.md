@@ -24,6 +24,6 @@
 
 <details><summary>answer</summary>MIG instances are isolated: no P2P and no NCCL between them. Communication has to go through the host, which doesn't resemble NVLink.</details>
 
-**7.** Why does autodiff need no special rules for sharded tensors in uc?
+**7.** Why should autodiff run on logical `MultiUOp`s *before* lowering to per-device copies—what goes wrong if you differentiate a replicated scalar loss after lowering to $N$ devices?
 
-<details><summary>answer</summary>Communication is expressed as ordinary graph ops (copies and adds) with ordinary gradients. The VJP of a sum all-reduce is an all-reduce, and of a copy, a copy back.</details>
+<details><summary>answer</summary>On logical `MultiUOp`s, the replicated scalar loss has one logical cotangent `1.0`, and the VJP of a sum all-reduce is an all-reduce. If you differentiate *after* lowering to $N$ physical devices, seeding all $N$ loss replicas with `1.0` produces an $N\times$ gradient through all-reduce, while seeding only device 0 makes the replicas diverge after `opt.step()`.</details>

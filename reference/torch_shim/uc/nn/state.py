@@ -17,7 +17,7 @@ def safe_load(path):
     s, e = info["data_offsets"]; dt = _ST[info["dtype"]]; raw = data[base + s: base + e]
     if dt == dtypes.bf16:
       t = torch.frombuffer(bytearray(raw), dtype=torch.bfloat16).reshape(info["shape"])
-      out[k] = Tensor._wrap(t.clone())
+      out[k] = Tensor(t.clone())
     else:
       out[k] = Tensor(np.frombuffer(raw, dtype=dt.np).reshape(info["shape"]).copy(), dtype=dt)
   return out
@@ -31,14 +31,17 @@ def safe_save(tensors, path):
   h = json.dumps(header).encode(); h += b" " * (-len(h) % 8)
   with open(path, "wb") as f: f.write(struct.pack("<Q", len(h)) + h + b"".join(chunks))
 
-def get_state_dict(obj, prefix=""):
+def get_state_dict(obj, prefix="", _seen=None):
   if isinstance(obj, Tensor): return {prefix.rstrip("."): obj}
+  if _seen is None: _seen = set()
+  if id(obj) in _seen: return {}
+  _seen.add(id(obj))
   if isinstance(obj, (list, tuple)): it = ((str(i), v) for i, v in enumerate(obj))
   elif isinstance(obj, dict): it = ((str(k), v) for k, v in obj.items())
   elif hasattr(obj, "__dict__"): it = vars(obj).items()
   else: return {}
   out = {}
-  for k, v in it: out.update(get_state_dict(v, f"{prefix}{k}."))
+  for k, v in it: out.update(get_state_dict(v, f"{prefix}{k}.", _seen))
   return out
 
 def get_parameters(obj):

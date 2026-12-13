@@ -3,8 +3,8 @@
 import os
 import numpy as np
 import pytest
-from uc import Tensor, nn, optim
-from helpers import close
+from uc import Tensor, nn, optim, stats
+from helpers import close, skip_if_shim
 
 KIND = os.environ.get("UC_MULTI", "CPU")
 DEVS = tuple(f"{KIND}:{i}" for i in range(4))
@@ -67,3 +67,12 @@ def test_data_parallel_equals_single_device():
 
 def test_uneven_shard_is_an_error():
   with pytest.raises(Exception): Tensor(r(7, 3)).shard(DEVS, 0).numpy()
+
+@skip_if_shim
+def test_sharding_actually_launches_per_device_work():
+  # prevents a single-device no-op shard() from passing the entire week-10 suite
+  a = Tensor(r(16, 16)).shard(DEVS, 0).realize()
+  b = Tensor(r(16, 16)).shard(DEVS, 0).realize()
+  stats.reset()
+  (a + b).realize()
+  assert stats.kernels >= len(DEVS), f"expected >= {len(DEVS)} per-shard kernel launches, got {stats.kernels}"

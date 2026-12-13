@@ -30,4 +30,12 @@
 
 **8.** What does `reduce [1 2 3] op=add pop=0` mean?
 
-<details><summary>answer</summary>A reduction over no axes: the identity transformation, `[1 2 3]`.</details>
+<details><summary>answer</summary>A reduction over no axes: the identity transformation, `[1 2 3]`. Watch out in Python: `shape[:-0]` is `()` instead of `shape`, so slice with `shape[:len(shape) - pop]`!</details>
+
+**9. (Hand-trace)** Trace `tests/week04/softmax.uir` under Lecture 4.3's single-output materialization policy: list every materialized kernel, its output shape, and whether it contains a reduce loop. How many kernels run?
+
+<details><summary>answer</summary>Four kernels: (1) `%m = reduce %x max` → shape `()`, reduce over 4; (2) `%s = reduce exp2(%x - expand(%m)) add` → shape `()`, reduce over 4 (fuses `sub` and `exp2`); (3) `%y = exp2(%x - expand(%m)) / expand(%s)` for `%t1` → shape `(4,)`, no reduce; (4) `reduce %y add` for `%t2` → shape `()`, reduce over 4. (If `%y` isn't reused from kernel 3's buffer, kernel 4 recomputes `%y`.)</details>
+
+**10. (Predict traffic)** For `y = (x - expand(mean(x)))^2` on a 16M-element `f32` vector (64 MB): how many bytes cross DRAM if fused into 2 kernels (kernel 1 = `mean`, kernel 2 = `sub + mul`) vs. 4 unfused kernels?
+
+<details><summary>answer</summary>2 kernels: K1 reads `x` (64 MB) + writes 4 B; K2 reads `x` (64 MB) + writes `y` (64 MB) → **192 MB total**. Unfused (4 kernels: mean, expand, sub, mul): `64 + 64 + (64+64+64) + (64+64)` = **448 MB** (more than 2.3× slower on a memory-bound op).</details>

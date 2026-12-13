@@ -14,7 +14,7 @@
 5. `compiler/uc/lam.py`: the λ-calculus on your UOps (`tests/week01/test_lambda.py`).
 6. **Your tests:** at least **15** new `.uir` files in `tests/week01/mine/`. Each must pass the oracle
    (`UC_ORACLE=1 pytest tests/week01/mine`). Include at least 3 `compile-error` tests, 2 `assert-fail` tests,
-   and 4 `prove` tests, one of which is a *true* fact that a sound simplifier must **refuse** to prove because of overflow.
+   and 4 `prove` tests, one of which is a mathematical-integer identity (like `x < x + 1`) that is **false under wrapping `i32` overflow**, so `# expect: compile-error` passes both the oracle and a sound simplifier.
 
 ## Checklist
 

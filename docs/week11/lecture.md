@@ -42,7 +42,8 @@ At batch 1, every weight is read once per token and used for one multiply-add. A
 tokens/s ≤ HBM bandwidth / bytes of weights  ≈  3.35 TB/s / 3.1 GB  ≈  1000 tok/s   (Qwen2.5-1.5B in bf16, H100 SXM)
 ```
 
-Your target is 50% of that. The math is easy. The overheads are what kill you: 28 layers × ~15 kernels = 400+ launches
+Your v1 target is ≥ 25% of that (50% stretch on H100 with CUDA graphs + FlashDecoding + GEMV tuning). The math is easy.
+The overheads are what kill you: 28 layers × ~15 kernels = 400+ launches
 per token at ~3–5 µs each is already 1–2 ms, *more* than the 1 ms the bandwidth allows.
 
 ---

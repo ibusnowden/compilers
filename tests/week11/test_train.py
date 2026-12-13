@@ -28,19 +28,18 @@ def test_gpt2_tiny_training_matches_torch():
     loss = torch.nn.functional.cross_entropy(gpt2_torch.forward(ref_sd, x, cfg).reshape(-1, cfg["vocab_size"]), y.reshape(-1))
     loss.backward(); topt.step(); ref_losses.append(loss.item())
 
-  # yours
+  # yours (note: tests/ref/gpt2_torch.py has no dropout, so GPT2 must not apply dropout here)
   m = GPT2.from_hf({k: Tensor(v.numpy(), device=DEVICE) for k, v in sd.items()}, cfg)
   params = get_parameters(m)
   for p in params: assert p.requires_grad
   opt = optim.AdamW(params, lr=3e-3, weight_decay=0.1)
   losses = []
-  Tensor.training = True
+  Tensor.training = False
   for s in range(steps):
     x, y = Tensor(data[s, :, :-1].astype(np.int32), device=DEVICE), Tensor(data[s, :, 1:].astype(np.int32), device=DEVICE)
     opt.zero_grad()
     loss = m(x).reshape(-1, cfg["vocab_size"]).cross_entropy(y.reshape(-1))
     loss.backward(); opt.step(); losses.append(loss.item())
-  Tensor.training = False
 
   assert ref_losses[-1] < ref_losses[0] - 0.3, "sanity: the reference learns"
   close(np.array(losses), np.array(ref_losses), atol=2e-3, rtol=2e-3)

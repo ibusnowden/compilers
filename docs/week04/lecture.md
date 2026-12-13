@@ -84,7 +84,7 @@ A workable default policy:
 3. **Fuse** everything else. Elementwise and (week 5) movement ops are always cheap to recompute.
 
 Then **schedule**: each materialized UOp becomes a kernel that loads its inputs from earlier kernels' buffers. Toposort the kernels.
-Count launches in `Result.kernels`: tests assert upper bounds (`# max-kernels: 1` for an elementwise chain, ≤ 3 for softmax).
+Count launches in `Result.kernels`: tests assert upper bounds (`# max-kernels: 1` for an elementwise chain, ≤ 4 for `softmax.uir` which has 4 outputs/reductions under the single-output kernel rule; tensor asserts are checked host-side or fused into the output kernel).
 
 ### Sharing
 

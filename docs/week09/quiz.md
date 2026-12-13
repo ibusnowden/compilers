@@ -8,9 +8,9 @@
 
 <details><summary>answer</summary>16·8·16 = 2048 MACs (4096 FLOPs).</details>
 
-**3.** A warp reads column 0 of a 32×32 f32 tile in shared memory, stored row-major. How many-way bank conflict? Give one fix.
+**3.** A warp reads column 0 of a 32×32 f32 tile in shared memory, stored row-major. How many-way bank conflict? Give one fix—and for a 16-byte-vectorized bf16 tile (`ldmatrix`/`cp.async`), why must XOR swizzling operate on 16-byte chunks (`col ^ ((row % 8) << 3)`) instead of `col ^ (row % 8)`?
 
-<details><summary>answer</summary>32-way: every row starts in bank 0, so column 0 is bank 0 for all rows. Pad each row by one element, or XOR-swizzle the column with the row.</details>
+<details><summary>answer</summary>32-way: every row starts in bank 0, so column 0 is bank 0 for all rows. Pad each row by one element, or XOR-swizzle. For 16-byte vectorized bf16 loads (`8` halves per 16B chunk), `col ^ (row % 8)` permutes elements *inside* a 16-byte chunk and destroys vector contiguity/alignment; swizzling by 16-byte chunks (`col ^ ((row % 8) << 3)`) keeps each 8-half vector contiguous while spreading chunks across banks.</details>
 
 **4.** Why is online softmax exact?
 
