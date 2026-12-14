@@ -13,8 +13,8 @@
 <line x1="169.0" y1="150.0" x2="187.0" y2="150.0" stroke="#5b6474" stroke-width="1.6" marker-end="url(#m5b6474)"/>
 <rect x="346.0" y="110.0" width="138.0" height="80.0" rx="8" fill="#f1f3f6" stroke="#9aa3b2" stroke-width="1.5" opacity="1"/>
 <text x="415.0" y="154.9" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" xml:space="preserve" font-weight="600" fill="#384152" text-anchor="middle">clang</text>
-<text x="415.0" y="212.2" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="11" xml:space="preserve" font-weight="400" fill="#6b7280" text-anchor="middle">-O2 -fwrapv</text>
-<text x="415.0" y="225.4" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="11" xml:space="preserve" font-weight="400" fill="#6b7280" text-anchor="middle">-shared -fPIC</text>
+<text x="415.0" y="212.2" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="11" xml:space="preserve" font-weight="400" fill="#6b7280" text-anchor="middle">-O2 -fwrapv -lm</text>
+<text x="415.0" y="225.4" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="11" xml:space="preserve" font-weight="400" fill="#6b7280" text-anchor="middle">-ffp-contract=off</text>
 <line x1="327.0" y1="150.0" x2="345.0" y2="150.0" stroke="#5b6474" stroke-width="1.6" marker-end="url(#m5b6474)"/>
 <rect x="504.0" y="110.0" width="138.0" height="80.0" rx="8" fill="#f1f3f6" stroke="#9aa3b2" stroke-width="1.5" opacity="1"/>
 <text x="573.0" y="154.9" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" xml:space="preserve" font-weight="600" fill="#384152" text-anchor="middle">.so</text>

@@ -14,7 +14,7 @@ Each row is one week. Read left to right: lecture, quiz, then the assignment (yo
 | 3 | [Loops, rendering & runtime](docs/week03/lecture.md) | [quiz](docs/week03/quiz.md) | [hw](docs/week03/assignment.md) | `renderer_c.py` `runtime/cpu.py` | 12 `.uir` | `pytest tests/week{01..03}` |
 | 4 | [Rangeify, reduce, materialization](docs/week04/lecture.md) | [quiz](docs/week04/quiz.md) | [hw](docs/week04/assignment.md) | `rangeify.py` | 12 `.uir` | `pytest tests/week{01..04}` |
 | 5 | [Movement ops](docs/week05/lecture.md) | [quiz](docs/week05/quiz.md) | [hw](docs/week05/assignment.md) | `rangeify.py` (movement ops) | 12 `.uir` | `pytest tests/week{01..05}` |
-| 6 | [Autodiff & speed](docs/week06/lecture.md) | [quiz](docs/week06/quiz.md) | [hw](docs/week06/assignment.md) | `tensor.py` (new) `autodiff.py` `nn/` `optim.py` `stats.py` `models/{mnist,gpt2,resnet}.py` | 15 `test_*.py` | `pytest tests/week{01..06}` |
+| 6 | [Autodiff & speed](docs/week06/lecture.md) | [quiz](docs/week06/quiz.md) | [hw](docs/week06/assignment.md) | `tensor.py` (new) `autodiff.py` `schedule.py` (bufferize/memplan) `nn/` `optim.py` `stats.py` `models/{mnist,gpt2,resnet}.py` | 15 `test_*.py` | `pytest tests/week{01..06}` |
 | 7 | [Memory hierarchies, threading](docs/week07/lecture.md) | [quiz](docs/week07/quiz.md) | [hw](docs/week07/assignment.md) | `opt.py` | 10 `test_*.py` | `pytest tests/week{01..07}` + perf |
 | 8 | [GPUs](docs/week08/lecture.md) | [quiz](docs/week08/quiz.md) | [hw](docs/week08/assignment.md) | `runtime/cuda.py` `renderer_cuda.py` | 10 `test_*.py` | `pytest tests/week{01..08}` + week 6 on GPU + perf |
 | 9 | [Tensor cores, GEMM, flash attention](docs/week09/lecture.md) | [quiz](docs/week09/quiz.md) | [hw](docs/week09/assignment.md) | `opt.py` `renderer_cuda.py` (f16, bf16, MMA) | 10 `test_*.py` | `pytest tests/week{01..09}` + perf |
@@ -38,7 +38,7 @@ line of each assignment.
 | to change a figure | `docs/figures/figs_*.py`, then `python docs/figures/make_figures.py` |
 | the reading list, ground rules, hardware per week | [SYLLABUS.md](SYLLABUS.md) |
 
-What you need installed: Python only for weeks 1–2, `clang` from week 3, an NVIDIA GPU from week 8.
+What you need installed: Python only for weeks 1–2, `clang` for weeks 3–7 (and week 10 `CPU:0..3` + week 11 unit tests), and an NVIDIA GPU only from week 8 (Ampere+ for week 9).
 
 ## How to work through each week
 

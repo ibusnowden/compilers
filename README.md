@@ -70,8 +70,7 @@ pytest tests/week{01..03}            # later: always rerun every week so far (he
 
 The Python tests for weeks 1 and 6+ import `uc`, so they fail until you've written that week's code.
 
-Requirements: Python ≥ 3.11, `clang` (week 3+; any clang-compatible driver on your `PATH` named `clang` works, including `zig cc`), an NVIDIA GPU with a CUDA driver (week 8+). The course
-assumes one **H100**. Week 10 explains how to test multi-GPU code on it, and when to rent more GPUs.
+Requirements: Python ≥ 3.11, `clang` (week 3+; any clang-compatible driver on your `PATH` named `clang` works, including `zig cc`), and an NVIDIA GPU only starting in week 8 (weeks 1–7, week 10 on `CPU:0..3`, and week 11 unit tests all run on CPU). Any CUDA GPU works for week 8; Ampere+ (`sm_80+`) covers week 9's `mma.sync`/`cp.async`; an **H100** is only needed for peak-perf / `wgmma` stretch goals.
 
 ## The two reference tools
 

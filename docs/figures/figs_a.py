@@ -37,23 +37,30 @@ def roadmap():
 
 @fig("figures/pipeline.svg")
 def pipeline():
-  s = SVG(1000, 370, "What uc looks like by week 11", "every arrow is a graph_rewrite or a lowering you write")
-  stages = [("Tensor API", "x @ w + b", "blue", "6"), ("UOp graph", "lazy, hash-consed", "purple", "1"),
-            ("autodiff", "grad rewrites", "blue", "6"), ("rangeify", "shapes → ranges", "orange", "4–5"),
-            ("kernel opts", "tile · upcast · map", "teal", "7–9"), ("linearize", "graph → list", "green", "2–3"),
-            ("render", "C · CUDA", "orange", "3, 8"), ("runtime", "clang · NVRTC", "gray", "3, 8")]
-  x, y, w, h = 30, 112, 105, 74
+  s = SVG(1020, 390, "What uc looks like (4-stage IR with first-class memory & placement)", "one UOp data structure across 4 strict stages — with a verifier at every boundary")
+  stages = [
+    ("Tensor API", "x @ w + b", "blue", "6"),
+    ("Stage 1: Tensor", "Placement + AD", "purple", "1,6,10"),
+    ("Stage 2: Memory", "fuse · bufferize", "green", "2,4,6"),
+    ("Stage 3: Loop", "rangeify · space", "orange", "4–5"),
+    ("Schedule opts", "tile · stage", "teal", "7–9"),
+    ("Stage 4: Tree", "structured loops", "green", "2–3"),
+    ("Render", "C99 · CUDA", "orange", "3, 8"),
+    ("Runtime", "clang · NVRTC", "gray", "3, 8"),
+  ]
+  x, y, w, h = 24, 112, 108, 74
   for i, (name, sub, col, wk) in enumerate(stages):
-    xx = x + i * 120
-    s.box(xx, y, w, h, name, col, size=13, weight=600, sub=sub)
+    xx = x + i * 122
+    s.box(xx, y, w, h, name, col, size=12, weight=600, sub=sub)
     s.text(xx + w / 2, y - 12, f"week {wk}", size=11, anchor="middle", color=MUTED)
-    if i: s.arrow(xx - 15, y + h / 2, xx - 1, y + h / 2)
-  # the simplifier sits underneath: one dashed arrow per stage that calls it
-  s.box(150, 232, 700, 44, "symbolic simplifier + bounds (week 1): every graph stage calls it", "purple", size=13)
+    if i: s.arrow(xx - 14, y + h / 2, xx - 1, y + h / 2)
+  # the simplifier + phase verifiers sit underneath
+  s.box(146, 232, 728, 44, "symbolic simplifier + interval bounds + phase verifiers (week 1+): checked at every boundary", "purple", size=12)
   for i in range(1, 6):
-    cx = x + i * 120 + w / 2
+    cx = x + i * 122 + w / 2
     s.arrow(cx, 232, cx, y + h + 2, dash="4 3", color="#7c5cc4")
-  s.box(150, 296, 700, 40, "tests: .uir files (weeks 1–5) · Tensor-API pytest (weeks 6–11) · cumulative every week", "gray", size=12)
+  s.box(146, 296, 728, 40, "first-class Memory (GLOBAL/SHARED/REG, BufferAlloc) · first-class Placement (Sharded/Partial, ExecScope)", "teal", size=12)
+  s.text(510, 364, "tests: .uir files (weeks 1–5) · Tensor-API pytest (weeks 6–11) · Hypothesis fuzzers · see docs/v1-design.md", size=12, anchor="middle", color=MUTED)
   return s
 
 # ============================================================ week 1
@@ -254,7 +261,7 @@ def matmul_space():
 @fig("week03/figures/runtime.svg")
 def runtime():
   s = SVG(980, 300, "From UOps to running code", "the whole CPU runtime is ~60 lines of Python")
-  st = [("UOps", "linearized", "purple"), ("C source", "render", "orange"), ("clang", "-O2 -fwrapv\n-shared -fPIC", "gray"),
+  st = [("UOps", "linearized", "purple"), ("C source", "render", "orange"), ("clang", "-O2 -fwrapv -lm\n-ffp-contract=off", "gray"),
         (".so", "cached by\nhash(source)", "gray"), ("ctypes", "CDLL + argtypes", "blue"), ("numpy buffers", "pointers in,\nresults out", "green")]
   for i, (a, b, c) in enumerate(st):
     x = 30 + i * 158

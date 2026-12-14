@@ -40,7 +40,7 @@
 <text x="612.0" y="165.2" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="12" xml:space="preserve" font-weight="400" fill="#1f2430" text-anchor="start">for (int r = 0; r &lt; N; r++) {</text>
 <text x="612.0" y="183.2" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="12" xml:space="preserve" font-weight="400" fill="#1f2430" text-anchor="start">  float v = x[r];</text>
 <rect x="604.0" y="188.0" width="332.0" height="18.0" rx="3" fill="#fdf0e1" stroke="#fdf0e1" stroke-width="0" opacity="1"/>
-<text x="612.0" y="201.2" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="12" xml:space="preserve" font-weight="400" fill="#1f2430" text-anchor="start">  acc = fmaxf(acc, v);</text>
+<text x="612.0" y="201.2" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="12" xml:space="preserve" font-weight="400" fill="#1f2430" text-anchor="start">  acc = fmax_nan(acc, v);  // keeps NaN</text>
 <text x="612.0" y="219.2" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="12" xml:space="preserve" font-weight="400" fill="#1f2430" text-anchor="start">}</text>
 <text x="612.0" y="237.2" font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="12" xml:space="preserve" font-weight="400" fill="#1f2430" text-anchor="start">out[0] = acc;</text>
 <text x="320.0" y="304.2" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" xml:space="preserve" font-weight="400" fill="#6b7280" text-anchor="middle">the loop must be sequential (or tree-shaped) — week 7 and 8 parallelize it</text>

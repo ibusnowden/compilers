@@ -52,8 +52,9 @@ decisions the assignments ask you to write down. The final report draws on it.
 |---|---|
 | 1–2 | Python only |
 | 3–7 | Python + clang (any modern x86-64 or ARM64 machine) |
-| 8–11 | an NVIDIA GPU with a driver. The text and perf targets assume an **H100** (SXM numbers, with PCIe noted) |
-| 10 | one GPU is enough (virtual devices). Rent a multi-GPU node for a few hours if you want real scaling numbers |
+| 10, 11 (tests) | CPU only (`CPU:0..3` for week 10; `UC_DEVICE=CPU` for week 11 tiny tests) |
+| 8 | any NVIDIA GPU with a CUDA driver |
+| 9, 11 (benchmarks) | NVIDIA Ampere+ (`sm_80+`) for `mma.sync`/`cp.async`; H100 only for peak-perf / `wgmma` stretch |
 
 ## Reading list (by week)
 

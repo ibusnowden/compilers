@@ -7,9 +7,9 @@
 1. `uc/models/llama.py`: Llama / Qwen2 with a fixed-size KV cache and symbolic `start_pos`
    (`tests/week11/test_llama.py`).
 2. `uc/jit.py`: capture and replay (`test_jit_replays_without_recompiling`). CUDA graphs are optional.
-3. Inference: `python benchmarks/generate.py` prints coherent text at **≥ 50% of the bandwidth bound**.
+3. Inference: `python benchmarks/generate.py` prints coherent text at **≥ 25% of the bandwidth bound** (H100 stretch: ≥ 50%).
 4. Training: `benchmarks/train_gpt2.py` matches `train_gpt2_torch.py`'s validation loss within 1% at equal tokens
-   (default budget 1B tokens; use `TOTAL_TOKENS` for a shorter run while iterating), at **≥ 50% of PyTorch-eager MFU**.
+   (use `TOTAL_TOKENS` for a shorter run while iterating; default 1B tokens), at **≥ 25% of PyTorch-eager MFU** (H100 stretch with bf16 + FA backward: ≥ 50%).
 5. **Final project proposal** (see `docs/week12/final-project.md`), written before you start week 12.
 
 ## Report

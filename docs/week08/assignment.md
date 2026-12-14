@@ -4,16 +4,17 @@
 
 ## Deliverables
 
-1. `compiler/uc/runtime/cuda.py`: NVRTC + driver API through `ctypes`. Allocation, copies, launches, events, error messages.
+1. `compiler/uc/runtime/cuda.py`: NVRTC + `_v2` driver API through `ctypes` (retaining the primary context). Allocation, copies, launches, `uc.sync()`, events, error messages.
 2. `compiler/uc/renderer_cuda.py`: CUDA C, with `SPECIAL` (grid and block indices), shared memory, barriers, and warp shuffles.
 3. Axis binding as an optimization action, with guards. Defaults for elementwise, reduce, and matmul-like kernels.
 4. The in-block reduction scheduling rule (softmax-style).
 5. **Your tests:** at least **10** in `tests/week08/mine/`: odd sizes, large grids, mixed dtypes on GPU, and a
    differential test that runs a random UIR program on CPU and GPU and compares the results.
 
-## Perf targets (H100, vs PyTorch)
+## Perf targets (vs PyTorch on your GPU)
 
-add ≥ 80% · sum ≥ 70% · softmax ≥ 60% · sgemm (TF32 off) ≥ 50%
+v1 targets: add ≥ 60% · sum ≥ 50% · softmax ≥ 40% · sgemm (TF32 off) ≥ 25%  
+(H100 stretch: add ≥ 80% · sum ≥ 70% · softmax ≥ 60% · sgemm ≥ 50%)
 
 ## Stretch
 

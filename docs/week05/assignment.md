@@ -6,7 +6,7 @@
 
 1. Nested list literals, rank > 1 everywhere, and the general `expand`.
 2. `reshape`, `permute`, `pad`, `shrink`, `flip` as index transformations in rangeify. No copies.
-3. Pad validity (gated or clamped loads) that passes the week-2 bounds checker.
+3. Sound pad lowering: wrap the `pad` node itself in `where(valid, inner, 0)` (so `pad(add(x, 1))` stays 0 in the padded region, `pad_alu.uir`) plus gated or clamped inner loads that pass week 2's bounds checker.
 4. Simplified index expressions: no `/` or `%` that cancels should survive into the C (check with `DEBUG=2`).
 5. **Your tests:** at least **12** new `.uir` files in `tests/week05/mine/`. Include a batched matmul (rank 3),
    an average pool, a 1-D convolution with stride 2 (built from reshape tricks), and a transpose-of-reshape round trip

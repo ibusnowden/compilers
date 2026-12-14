@@ -49,7 +49,7 @@ def reduce_acc():
   for i, row in enumerate(rows):
     for j, v in enumerate(row):
       s.box(x0 + j * 170, 134 + i * 34, 170, 34, v, "white", size=12, mono=True, rx=0, weight=400)
-  s.code(600, 100, 340, ["float acc = -INFINITY;     // identity", "for (int r = 0; r < N; r++) {", "  float v = x[r];", "  acc = fmaxf(acc, v);", "}", "out[0] = acc;"], size=12, title="max, rendered", color="orange", hl={0: "orange", 3: "orange"})
+  s.code(600, 100, 340, ["float acc = -INFINITY;     // identity", "for (int r = 0; r < N; r++) {", "  float v = x[r];", "  acc = fmax_nan(acc, v);  // keeps NaN", "}", "out[0] = acc;"], size=12, title="max, rendered", color="orange", hl={0: "orange", 3: "orange"})
   s.text(320, 300, "the loop must be sequential (or tree-shaped) — week 7 and 8 parallelize it", size=12, anchor="middle", color=MUTED)
   return s
 
@@ -112,11 +112,11 @@ def matmul_expand():
 
 @fig("week05/figures/pad_mask.svg")
 def pad_mask():
-  s = SVG(980, 300, "pad is a guarded load", "pad [1 2 3] [[1 2]]  →  [0 1 2 3 0 0]")
+  s = SVG(980, 320, "pad wraps the padded expression in where(valid, inner, 0)", "pad [1 2 3] [[1 2]]  →  [0 1 2 3 0 0]")
   s.grid(70, 120, 1, 6, 46, lambda r, c: "#e5f5ec" if 1 <= c <= 3 else "#f1f3f6", [["0", "1", "2", "3", "0", "0"]], size=13)
   for c in range(6): s.text(70 + c * 46 + 23, 185, f"i={c}", size=11, anchor="middle", color=MUTED, mono=True)
-  s.code(420, 100, 520, ["valid = (1 <= i) & (i < 4)", "out[i] = valid ? buf[i - 1] : 0", "", "# never load buf[-1]: a gated load, or", "# clamp the index:  buf[max(0, min(i-1, 2))]"], size=12, color="green", title="rendered", hl={1: "green"})
-  s.text(490, 270, "the index i−1 has bounds [−1, 4]: week-2 bounds checking only accepts it under the gate", size=12, anchor="middle", color=C["red"][2])
+  s.code(400, 96, 550, ["valid = (1 <= i) & (i < 4)", "out[i] = valid ? inner(i - 1) : 0   // wrap the pad itself!", "", "# also keep inner LOAD in bounds (gated load or clamped idx):", "#   buf[max(0, min(i-1, 2))]  (pad(x+1) needs BOTH!)"], size=12, color="green", title="rendered (sound even for pad(x + 1))", hl={1: "green"})
+  s.text(490, 290, "only gating LOAD breaks pad(x + 1) → 1 instead of 0; always wrap pad in where(valid, inner, 0)", size=12, anchor="middle", color=C["red"][2])
   return s
 
 # ============================================================ week 6
@@ -152,8 +152,8 @@ def safetensors():
 
 @fig("week06/figures/schedule.svg")
 def schedule():
-  s = SVG(980, 350, "realize(): from a lazy graph to launches", "the scheduler cuts the graph at materialized UOps; each piece is one kernel; the cache is keyed by the kernel's AST")
-  steps = [("lazy UOp graph", "Tensor ops", "purple"), ("schedule", "cut at buffers →\nlist of kernels", "orange"), ("kernel AST", "rangeified,\nsimplified", "orange"),
+  s = SVG(980, 355, "realize(): from a lazy graph to launches", "partition into kernels, bufferize & plan memory, alpha-normalize each kernel AST, then cache and launch")
+  steps = [("lazy UOp graph", "Tensor ops", "purple"), ("bufferize", "cut + assign\nBufferAllocs", "orange"), ("kernel AST", "alpha-normalized\nPARAM(0..k-1)", "orange"),
            ("cache lookup", "hash-consed AST\nis the key", "gray"), ("compile", "only on a miss", "gray"), ("launch", "bind buffers,\nrun", "green")]
   for i, (a, b, col) in enumerate(steps):
     x = 30 + i * 158
@@ -162,7 +162,7 @@ def schedule():
     if i: s.arrow(x - 19, 155, x - 1, 155)
   hit, launch = 30 + 3 * 158 + 69, 30 + 5 * 158 + 69
   s.path([(hit + 60, 190), (hit + 60, 258), (launch - 60, 258), (launch - 60, 192)], color="#2e9e6a", label="cache hit: skip compile", lpos=(30 + 4 * 158 + 69, 274))
-  s.text(490, 318, "hash-consing pays again: identical kernels are the identical UOp, so the cache key is free", size=12, anchor="middle", color=C["purple"][2])
+  s.text(490, 322, "alpha-normalizing global buffer & range IDs makes identical kernels share one hash-consed UOp key", size=12, anchor="middle", color=C["purple"][2])
   return s
 
 # ============================================================ week 7

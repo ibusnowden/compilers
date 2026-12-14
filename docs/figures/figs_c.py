@@ -76,8 +76,8 @@ def flash():
   s.text(660, 302, "query block; S and P never leave the SM", size=11, color=MUTED)
   s.text(660, 338, "causal: skip key blocks entirely above", size=11, color=MUTED)
   s.text(660, 356, "the diagonal (≈ 2× fewer FLOPs)", size=11, color=MUTED)
-  s.text(660, 392, "in uc: it's a reduce whose accumulator is", size=11, color=C["purple"][2])
-  s.text(660, 410, "the tuple (m, ℓ, O) — a custom combine.", size=11, color=C["purple"][2])
+  s.text(660, 392, "in uc v1: a fused tiled attention kernel;", size=11, color=C["purple"][2])
+  s.text(660, 410, "general multi-contraction fusion is v2.", size=11, color=C["purple"][2])
   return s
 
 # ============================================================ week 10
@@ -126,7 +126,7 @@ def ring():
       s.box(x0 + 50 + c * cw, y0 + d * 34, 90, 30, v, "red" if v.startswith("Σ") else "white", size=12, mono=True, rx=4)
   s.text(x0 + 225, y0 + 160, "after reduce-scatter: each device owns one fully reduced chunk", size=11, anchor="middle", color=MUTED)
   s.text(x0 + 225, y0 + 190, "all-gather then circulates the Σ chunks the same way", size=11, anchor="middle", color=MUTED)
-  s.text(x0 + 225, y0 + 240, "on one H100: virtual devices make this testable; a real 8-GPU node makes it fast", size=11, anchor="middle", color=C["purple"][2])
+  s.text(x0 + 225, y0 + 240, "testable on CPU:0..3 or virtual GPUs; fast on a real multi-GPU node", size=11, anchor="middle", color=C["purple"][2])
   return s
 
 # ============================================================ week 11

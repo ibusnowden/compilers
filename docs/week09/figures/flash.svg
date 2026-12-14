@@ -44,6 +44,6 @@
 <text x="660.0" y="305.9" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" xml:space="preserve" font-weight="400" fill="#6b7280" text-anchor="start">query block; S and P never leave the SM</text>
 <text x="660.0" y="341.9" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" xml:space="preserve" font-weight="400" fill="#6b7280" text-anchor="start">causal: skip key blocks entirely above</text>
 <text x="660.0" y="359.9" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" xml:space="preserve" font-weight="400" fill="#6b7280" text-anchor="start">the diagonal (≈ 2× fewer FLOPs)</text>
-<text x="660.0" y="395.9" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" xml:space="preserve" font-weight="400" fill="#45297f" text-anchor="start">in uc: it&#x27;s a reduce whose accumulator is</text>
-<text x="660.0" y="413.9" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" xml:space="preserve" font-weight="400" fill="#45297f" text-anchor="start">the tuple (m, ℓ, O) — a custom combine.</text>
+<text x="660.0" y="395.9" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" xml:space="preserve" font-weight="400" fill="#45297f" text-anchor="start">in uc v1: a fused tiled attention kernel;</text>
+<text x="660.0" y="413.9" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" xml:space="preserve" font-weight="400" fill="#45297f" text-anchor="start">general multi-contraction fusion is v2.</text>
 </svg>
