@@ -135,7 +135,7 @@ def week08():
     <tr><td>Context</td><td><code>cuInit(0)</code> &rarr; <code>cuDeviceGet</code> &rarr; <strong><code>cuDevicePrimaryCtxRetain</code></strong> + <code>cuCtxSetCurrent</code> (shares ctx with tools/PyTorch).</td></tr>
     <tr><td>64-bit memory</td><td>Always bind <strong><code>_v2</code></strong> symbols: <code>cuMemAlloc_v2</code>, <code>cuMemcpyHtoD_v2</code>, <code>cuMemcpyDtoH_v2</code> (v1 truncates to 32-bit!).</td></tr>
     <tr><td>NVRTC compile</td><td>Query compute cap (<code>major</code>, <code>minor</code>) &rarr; <code>--gpu-architecture=compute_XY</code>, <code>-default-device</code>. (Fast math is off by default; <strong>never</strong> pass <code>--use_fast_math=false</code>!)</td></tr>
-    <tr><td>Sync &amp; launch</td><td><code>cuLaunchKernel</code> is async; implement <code>uc.sync()</code> via <code>cuCtxSynchronize</code>; time with CUDA events or explicit sync.</td></tr>
+    <tr><td>Sync &amp; launch</td><td><code>cuLaunchKernel</code> is async; implement <code>uc.sync()</code> via <code>cuCtxSynchronize</code>. <strong>AMD HIP:</strong> identical renderer, swap NVRTC/Driver for <code>hiprtc</code> + <code>libamdhip64</code>.</td></tr>
   </tbody>
 </table>
 
@@ -284,7 +284,7 @@ UC_VIRTUAL_GPUS=4 UC_MULTI=CUDA pytest tests/week10  # 4 isolated streams/allocs
     <tr><th style="width:72pt">Op / Strategy</th><th>Semantics</th><th style="width:94pt">Placement transition</th><th style="width:98pt">Comm volume / dev</th></tr>
   </thead>
   <tbody>
-    <tr><td>{op("shard")}</td><td>Split <i>x</i> along <code>axis</code> (or replicate if <code>None</code>) across <code>devices</code>.</td><td><code>Single &rarr; Sharded|Repl</code></td><td>Scatter <code>D/N</code> or Bcast <code>D</code></td></tr>
+    <tr><td>{op("device")} / {op("shard")}</td><td>Partition <i>x</i> across <code>DEVICE</code> mesh along <code>axis</code> (or replicate if <code>None</code>).</td><td><code>Single &rarr; Sharded|Repl</code></td><td>Scatter <code>D/N</code> or Bcast <code>D</code></td></tr>
     <tr><td>{op("allreduce")}</td><td>Sum (or max/min) across all ranks; every rank receives full result.</td><td><code>Partial(op) &rarr; Replicated</code></td><td><code>2(N&minus;1)/N &middot; D</code> (ring)</td></tr>
     <tr><td>{op("reduce_scatter")}</td><td>Reduce across ranks and keep 1/<i>N</i> slice per rank.</td><td><code>Partial(op) &rarr; Sharded</code></td><td><code>(N&minus;1)/N &middot; D</code></td></tr>
     <tr><td>{op("allgather")}</td><td>Concatenate per-rank shards so every rank holds full tensor.</td><td><code>Sharded &rarr; Replicated</code></td><td><code>(N&minus;1)/N &middot; D</code></td></tr>

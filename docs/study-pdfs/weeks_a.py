@@ -163,17 +163,18 @@ def week03():
   </tbody>
 </table>
 
-<h2>Matrix multiply in Week 3 UIR</h2>
+<h2>GEMM, Conv1D &amp; range ordering in Week 3 UIR</h2>
 <div class="cols2">
   <div>
-    <p class="tight">Output axes <code>%i</code>, <code>%j</code> are independent; reduction axis <code>%k</code> accumulates into <code>%C[i*N+j]</code> across iterations.</p>
-    <p class="tight">Bounds of <code>%i</code>, <code>%j</code>, <code>%k</code> are <code>[0, M-1]</code>, <code>[0, N-1]</code>, <code>[0, K-1]</code>, so <code>i*K + k &isin; [0, M*K-1]</code> proves statically safe.</p>
+    <p class="tight">Output axes <code>%i</code>, <code>%j</code> are independent; reduction axis <code>%k</code> accumulates into <code>%C[i*N+j]</code>. Bounds prove <code>i*K+k &isin; [0, M*K&minus;1]</code>.</p>
+    <p class="tight"><strong>Conv1D:</strong> <code>out[o] += x[o*s + k] * w[k]</code> uses the same nested <code>range</code>/<code>end</code> pattern. First week requiring a <strong>rewrite pass to order nested ranges</strong>.</p>
   </div>
   <div>
-    <pre style="margin:0;font-family:'JetBrainsMono NF',monospace;font-size:7.6pt;line-height:1.4;background:#f4f5f7;padding:5pt 7pt;">for (int i = 0; i &lt; M; i++)
+    <pre style="margin:0;font-family:'JetBrainsMono NF',monospace;font-size:7.4pt;line-height:1.38;background:#f4f5f7;padding:4.5pt 7pt;">for (int i = 0; i &lt; M; i++)
   for (int j = 0; j &lt; N; j++)
     for (int k = 0; k &lt; K; k++)
-      C[i*N+j] += A[i*K+k] * B[k*N+j];</pre>
+      C[i*N+j] += A[i*K+k] * B[k*N+j];
+// Conv1D: for o, for k: Y[o] += X[o*s+k]*W[k];</pre>
   </div>
 </div>
 
@@ -407,7 +408,7 @@ def week05():
 <div class="defs">
   <div class="dk">Nested literals</div><div><code>[[1 2] [3 4]]</code> builds shape <code>(2, 2)</code>. Ragged or empty lists are <code>REJECTED</code>.</div>
   <div class="dk">Conv2D (_pool)</div><div><code>pad &rarr; reshape/expand/shrink/permute</code> creates a strided window view <code>(N, Cout, OH, OW, Cin&middot;kh&middot;kw)</code>, then reduces—im2col with zero memory copy.</div>
-  <div class="dk">Index cost</div><div>Movement ops move 0 bytes (free on memory-bound ops), but unsimplified <code>/</code> and <code>%</code> hurt compute-bound GEMMs.</div>
+  <div class="dk">Transcendentals</div><div>Implement <code>sin</code>/<code>log2</code>/<code>exp2</code>/<code>sqrt</code> via range reduction + Taylor/polynomial approximations (<code>add</code>/<code>mul</code>/<code>recip</code>/<code>bitcast</code>)—no <code>libm</code> needed. Unlocks full <strong>Qwen</strong> inference.</div>
   <div class="dk">Fuzzing</div><div>Fuzz random 2&ndash;4-op movement chains (including <code>pad(alu(x))</code> and prime shapes) against NumPy.</div>
 </div>
 
